@@ -18,11 +18,14 @@ from datetime import datetime
 from typing import Optional, List, Dict, Callable
 from io import BytesIO
 
-import requests
 from PIL import Image, ImageDraw
 
 from ..models import CatalogItem
 from ..config import PROGRESS_EXPIRY_HOURS, COVER_SIZE, COVER_SIZE_SMALL
+from ..utils import LazyModule
+
+# Only for downloading covers, in the background (see LazyModule).
+requests = LazyModule('requests')
 
 logger = logging.getLogger(__name__)
 

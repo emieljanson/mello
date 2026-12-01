@@ -85,3 +85,30 @@ def test_explicit_distinct_id_overrides_derived_device_id(monkeypatch):
 
     _, distinct_id, _ = tracker._posthog.events[-1]
     assert distinct_id == "berry-custom-id"
+
+
+def test_posthog_is_made_in_the_background_and_gets_early_events(monkeypatch):
+    """At boot PostHog (and requests under it) is not imported before the
+    screen is up; events from before it is ready are sent once it is."""
+    import threading
+    gate = threading.Event()
+    made = []
+
+    class SlowPosthog(_FakePosthog):
+        def __init__(self, *args, **kwargs):
+            gate.wait(5)
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    monkeypatch.setattr(analytics_module, "HAS_POSTHOG", True)
+    monkeypatch.setattr(analytics_module, "Posthog", None)
+    import sys, types
+    monkeypatch.setitem(sys.modules, "posthog", types.SimpleNamespace(Posthog=SlowPosthog))
+
+    tracker = analytics_module.UsageTracker(api_key="k")
+    tracker.on_app_started(catalog_size=3)       # before the client exists
+    gate.set()
+    tracker._posthog._ready.wait(5)
+    assert [e[0] for e in made[0].events] == ["app_started"]
+    tracker.on_sleep(60)                          # after: goes straight out
+    assert [e[0] for e in made[0].events][-1] == "device_sleep"

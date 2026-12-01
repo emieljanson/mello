@@ -3,6 +3,7 @@ Mello Utilities - Shared helper functions.
 """
 import sys
 import atexit
+import importlib
 import subprocess
 import logging
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +27,23 @@ def run_async(fn, *args):
             logger.warning(f'Async task {fn.__name__} failed: {e}', exc_info=True)
 
     _executor.submit(wrapper)
+
+
+class LazyModule:
+    """A module that is imported on first use instead of at startup.
+
+    For what the screen does not need: at power-on everything reads from the
+    same slow SD card, and requests + websocket took ~10 s of a Pi 3's boot
+    (PYTHONPROFILEIMPORTTIME on the device) before Mello could draw. Used
+    from background threads (downloads, the Soloist connection), after the
+    first frame.
+    """
+
+    def __init__(self, name: str):
+        self._name = name
+
+    def __getattr__(self, attr):
+        return getattr(importlib.import_module(self._name), attr)
 
 
 def seconds_since_boot():
