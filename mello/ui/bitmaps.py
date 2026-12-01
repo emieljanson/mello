@@ -47,9 +47,10 @@ ICON_FILES = {
 BOOT_BAR_WIDTH = 240
 BOOT_BAR_HEIGHT = 8
 BOOT_BAR_GAP = 48
-# Where the app's first frame shows it: the boot screen hands over at about
-# this point (Plymouth's own estimate, from the previous boot).
-BOOT_BAR_HANDOVER = 0.95
+# Where the app's first frame shows it: full. Plymouth's own estimate (from
+# the previous boot) is at ~98% when the app takes over (screen captures on
+# the device at 78 and 84 s), so the bar never moves backwards.
+BOOT_BAR_HANDOVER = 1.0
 
 QR_SIZE = 210       # edge of the white square, including its margin
 QR_MARGIN = 16
