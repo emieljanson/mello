@@ -910,3 +910,107 @@ def test_spaced_engine_setting_counts_as_explicit(tmp_path):
     out, head = _run_soloist_hold(tmp_path, repo)
     assert 'HELD' in out and head == last
 
+
+
+# --- Faster screen at power-on --------------------------------------------
+
+VENDOR_USER_SESSIONS = textwrap.dedent('''\
+    [Unit]
+    Description=Permit User Sessions
+    Documentation=man:systemd-user-sessions.service(8)
+    After=remote-fs.target nss-user-lookup.target network.target home.mount
+
+    [Service]
+    Type=oneshot
+    RemainAfterExit=yes
+    ExecStart=/usr/lib/systemd/systemd-user-sessions start
+    ExecStop=/usr/lib/systemd/systemd-user-sessions stop
+    ''')
+
+
+def _run_migration_025(tmp_path, vendor_text):
+    migrate = (ROOT / 'pi/migrate.sh').read_text()
+    assert 'run_migration "025"' in migrate
+    body = migrate.split('_migrate_025() {', 1)[1].split('\n}', 1)[0]
+    vendor_dir = tmp_path / 'vendor'
+    unit_dir = tmp_path / 'etc'
+    vendor_dir.mkdir()
+    unit_dir.mkdir()
+    (vendor_dir / 'systemd-user-sessions.service').write_text(vendor_text)
+    calls = tmp_path / 'calls'
+    script = textwrap.dedent(f'''\
+        set -euo pipefail
+        MELLO_SYSTEMD_DIR={str(unit_dir)!r}
+        MELLO_VENDOR_UNIT_DIR={str(vendor_dir)!r}
+        log() {{ :; }}
+        sudo() {{
+          if [ "$1" = systemctl ]; then echo "$*" >> {str(calls)!r}; return 0; fi
+          "$@"
+        }}
+        _migrate_025() {{
+        {body}
+        }}
+        _migrate_025
+        ''')
+    result = subprocess.run(['bash'], input=script, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    override = unit_dir / 'systemd-user-sessions.service'
+    return (override.read_text() if override.exists() else None), calls.read_text()
+
+
+def test_login_sessions_and_so_the_screen_no_longer_wait_for_the_network(tmp_path):
+    override, calls = _run_migration_025(tmp_path, VENDOR_USER_SESSIONS)
+    assert 'After=remote-fs.target nss-user-lookup.target home.mount\n' in override
+    # Everything else is the vendor's unit, unchanged.
+    assert override == VENDOR_USER_SESSIONS.replace(' network.target', '')
+    assert 'disable --now ModemManager' in calls
+    assert 'daemon-reload' in calls
+
+
+def test_migration_025_leaves_a_unit_without_the_network_wait_alone(tmp_path):
+    text = VENDOR_USER_SESSIONS.replace(' network.target', '')
+    override, _ = _run_migration_025(tmp_path, text)
+    assert override is None
+
+
+def test_new_speakers_get_the_same_faster_start():
+    setup = (ROOT / 'pi/setup.sh').read_text()
+    assert 'systemd-user-sessions.service' in setup
+    assert 'disable ModemManager' in setup
+
+
+def test_app_takes_the_screen_after_plymouth_and_reads_first():
+    unit = (ROOT / 'pi/systemd/mello-native.service.template').read_text()
+    after = next(line for line in unit.splitlines() if line.startswith('After='))
+    assert 'plymouth-quit.service' in after
+    assert 'IOSchedulingClass=realtime' in unit
+    # Still a login session on tty1 (PipeWire/WirePlumber follow the seat).
+    assert 'PAMName=login' in unit
+
+
+def test_boot_splash_is_the_apps_start_screen():
+    from PIL import Image
+    plymouth = ROOT / 'pi/plymouth'
+    script = (plymouth / 'mello.script').read_text()
+    assert 'Image("mello-splash.png")' in script
+    # Plymouth turns the sideways panel itself: it draws in 1280 x 720.
+    assert Image.open(plymouth / 'mello-splash.png').size == (1280, 720)
+    # Every theme file auto-update compares exists, or it would copy the theme
+    # and rebuild the initramfs on every update.
+    sync = next(line for line in (ROOT / 'pi/auto-update.sh').read_text().splitlines()
+                if line.strip().startswith('for f in') and 'mello.script' in line)
+    for name in sync.split(' in ', 1)[1].split(';', 1)[0].split():
+        assert (plymouth / name).exists(), name
+
+
+def test_boot_splash_matches_what_the_app_draws_first():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('make_splash', ROOT / 'pi/plymouth/make-splash.py')
+    make_splash = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make_splash)
+    from PIL import Image, ImageChops
+    drawn = make_splash.boot_picture()
+    shipped = Image.open(ROOT / 'pi/plymouth/mello-splash.png').convert('RGB')
+    # Pillow versions scale the logo a hair differently; the picture is the same.
+    diff = ImageChops.difference(drawn, shipped)
+    assert sum(1 for p in diff.getdata() if max(p) > 24) < 500

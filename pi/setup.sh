@@ -109,7 +109,7 @@ if [ -n "$BOOT_CONFIG" ]; then
     BOOT_CHANGED=true
   fi
 
-  # Plymouth boot splash (Mello logo on black during boot)
+  # Plymouth boot splash (the app's own start screen, see pi/plymouth/make-splash.py)
   echo "Installing Plymouth boot splash..."
   sudo apt-get install -y -qq plymouth plymouth-themes
   sudo mkdir -p /usr/share/plymouth/themes/mello
@@ -374,6 +374,20 @@ if [ -d /etc/cloud ] && grep -qE 'status: (done|error)' <<<"$CLOUD_STATUS"; then
   sudo touch /etc/cloud/cloud-init.disabled
   echo "cloud-init disabled for later boots"
 fi
+
+# ============================================
+# 14. Faster screen at power-on (same as pi/migrate.sh 025)
+# ============================================
+# Login sessions (mello-native has one) wait for network.target by default;
+# the screen does not need the network. ModemManager has nothing to do here.
+USER_SESSIONS=/usr/lib/systemd/system/systemd-user-sessions.service
+[ -f "$USER_SESSIONS" ] || USER_SESSIONS=/lib/systemd/system/systemd-user-sessions.service
+if [ -f "$USER_SESSIONS" ] && grep -qE '^After=(.* )?network\.target( |$)' "$USER_SESSIONS"; then
+  sed -E '/^After=/{s/(=| )network\.target( |$)/\1\2/;s/  +/ /g;s/ +$//;}' "$USER_SESSIONS" \
+    | sudo tee /etc/systemd/system/systemd-user-sessions.service > /dev/null
+fi
+sudo systemctl disable ModemManager 2>/dev/null || true
+sudo systemctl daemon-reload
 
 # ============================================
 # Done!

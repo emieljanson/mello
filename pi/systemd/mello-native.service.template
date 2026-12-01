@@ -1,6 +1,9 @@
 [Unit]
 Description=Mello Music Player
-After=mello-touch-fix.service
+# Plymouth hands the screen over (keeping the boot logo up) before the app
+# takes it. The login session (PAMName) used to wait for the network as well;
+# pi/migrate.sh 025 takes that out, so the app starts ~25 s sooner.
+After=mello-touch-fix.service plymouth-quit.service
 Conflicts=getty@tty1.service
 
 [Service]
@@ -10,6 +13,10 @@ SupplementaryGroups=video audio input render bluetooth
 WorkingDirectory=__HOME__/mello
 ExecStartPre=-/bin/bash -c 'LOG=__HOME__/mello/mello.log; [ -s "$LOG" ] && mv "$LOG" "$LOG.$(date +%%Y%%m%%d-%%H%%M%%S)"; find __HOME__/mello -maxdepth 1 -name "mello.log.*" \( -mtime +7 -o -size +50M \) -delete'
 ExecStart=__HOME__/mello/venv/bin/python -u mello.py --fullscreen
+# The SD card is the bottleneck at power-on (everything starting at once reads
+# from it); the screen goes first.
+IOSchedulingClass=realtime
+IOSchedulingPriority=4
 Restart=always
 RestartSec=5
 TimeoutStopSec=5

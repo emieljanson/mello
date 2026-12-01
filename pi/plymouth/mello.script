@@ -1,5 +1,12 @@
-Window.SetBackgroundTopColor(0, 0, 0);
-Window.SetBackgroundBottomColor(0, 0, 0);
+// The boot screen: the same picture the app starts with (see make-splash.py),
+// shown as soon as the screen is up and kept until the app draws over it.
+Window.SetBackgroundTopColor(0.05, 0.05, 0.05);
+Window.SetBackgroundBottomColor(0.05, 0.05, 0.05);
+
+splash.image = Image("mello-splash.png");
+splash.sprite = Sprite(splash.image);
+splash.sprite.SetX(Window.GetX() + (Window.GetWidth() - splash.image.GetWidth()) / 2);
+splash.sprite.SetY(Window.GetY() + (Window.GetHeight() - splash.image.GetHeight()) / 2);
 
 fun refresh_callback() {}
 Plymouth.SetRefreshFunction(refresh_callback);
