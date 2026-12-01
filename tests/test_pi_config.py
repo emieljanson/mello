@@ -1049,9 +1049,10 @@ def test_new_and_existing_speakers_run_the_same_script():
     assert 'pi/boot-screen.sh' in migrate.split('_migrate_025() {', 1)[1].split('\n}', 1)[0]
 
 
-def test_app_reads_first_and_keeps_its_login_session():
+def test_app_keeps_its_login_session_and_does_not_hold_up_wifi():
     unit = (ROOT / 'pi/systemd/mello-native.service.template').read_text()
-    assert 'IOSchedulingClass=realtime' in unit
+    # Realtime I/O got the screen up ~12 s sooner but WiFi ~35 s later: no music.
+    assert 'IOSchedulingClass' not in unit
     # Still a login session on tty1 (PipeWire/WirePlumber follow the seat).
     assert 'PAMName=login' in unit
 
