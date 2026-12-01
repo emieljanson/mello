@@ -945,6 +945,7 @@ def _run_boot_screen(tmp_path, vendor_text=VENDOR_USER_SESSIONS, overlay=True):
     (theme / 'mello-logo-boot.png').write_text('old')
     calls = tmp_path / 'calls'
     script = textwrap.dedent(f'''\
+        export MELLO_INITRAMFS_PENDING={str(tmp_path / 'pending')!r}
         export MELLO_ETC={str(etc)!r} MELLO_VENDOR_UNIT_DIR={str(vendor)!r}
         export MELLO_BOOT_CONFIG={str(config)!r} MELLO_THEME_DIR={str(theme)!r}
         sudo() {{
@@ -992,6 +993,7 @@ def test_running_it_again_adds_nothing_and_rebuilds_nothing(tmp_path):
     script_env.mkdir()
     # Second run on the same /etc and theme
     result = subprocess.run(['bash'], text=True, capture_output=True, input=textwrap.dedent(f'''\
+        export MELLO_INITRAMFS_PENDING={str(tmp_path / 'pending')!r}
         export MELLO_ETC={str(etc)!r} MELLO_VENDOR_UNIT_DIR={str(tmp_path / 'vendor')!r}
         export MELLO_BOOT_CONFIG={str(tmp_path / 'config.txt')!r} MELLO_THEME_DIR={str(tmp_path / 'theme')!r}
         sudo() {{ case "$1" in systemctl|update-initramfs|visudo) echo "$*" >> {str(tmp_path / 'calls')!r};; *) "$@";; esac; }}
@@ -1001,6 +1003,24 @@ def test_running_it_again_adds_nothing_and_rebuilds_nothing(tmp_path):
     assert result.returncode == 0, result.stderr
     assert (etc / 'initramfs-tools/modules').read_text() == modules
     assert 'update-initramfs' not in (tmp_path / 'calls').read_text()
+
+
+def test_a_failed_initramfs_rebuild_is_retried(tmp_path):
+    (tmp_path / 'pending').write_text('')   # left by a run whose rebuild failed
+    etc, _, _ = _run_boot_screen(tmp_path)
+    (tmp_path / 'calls').unlink()
+    (tmp_path / 'pending').write_text('')
+    result = subprocess.run(['bash'], text=True, capture_output=True, input=textwrap.dedent(f'''\\
+        export MELLO_INITRAMFS_PENDING={str(tmp_path / 'pending')!r}
+        export MELLO_ETC={str(etc)!r} MELLO_VENDOR_UNIT_DIR={str(tmp_path / 'vendor')!r}
+        export MELLO_BOOT_CONFIG={str(tmp_path / 'config.txt')!r} MELLO_THEME_DIR={str(tmp_path / 'theme')!r}
+        sudo() {{ case "$1" in systemctl|update-initramfs|visudo) echo "$*" >> {str(tmp_path / 'calls')!r};; *) "$@";; esac; }}
+        export -f sudo
+        bash {str(ROOT / 'pi/boot-screen.sh')!r} mello {str(ROOT)!r}
+        '''))
+    assert result.returncode == 0, result.stderr
+    assert 'update-initramfs -u' in (tmp_path / 'calls').read_text()
+    assert not (tmp_path / 'pending').exists()
 
 
 def test_other_displays_keep_their_initramfs(tmp_path):
@@ -1015,7 +1035,8 @@ def test_the_app_not_the_boot_quits_the_logo(tmp_path):
         assert 'ExecStart=\nExecStart=/bin/true' in conf
     assert not (etc / 'systemd/system/plymouth-quit.service.d/retain-splash.conf').exists()
     rule = (etc / 'sudoers.d/mello-plymouth').read_text()
-    assert rule.startswith('mello ALL=(root) NOPASSWD: /usr/bin/plymouth deactivate,')
+    assert rule == ('mello ALL=(root) NOPASSWD: /usr/bin/plymouth deactivate, '
+                    '/usr/bin/plymouth quit, /usr/bin/plymouth quit --retain-splash\n')
     # The new logo is installed, the old one gone.
     assert (theme / 'mello-splash.png').read_bytes() == (ROOT / 'pi/plymouth/mello-splash.png').read_bytes()
     assert not (theme / 'mello-logo-boot.png').exists()

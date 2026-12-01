@@ -15,6 +15,9 @@ VENDOR_UNITS="${MELLO_VENDOR_UNIT_DIR:-/usr/lib/systemd/system}"
 BOOT_CONFIG="${MELLO_BOOT_CONFIG:-/boot/firmware/config.txt}"
 [ -f "$BOOT_CONFIG" ] || BOOT_CONFIG=/boot/config.txt
 THEME_DIR="${MELLO_THEME_DIR:-/usr/share/plymouth/themes/mello}"
+# Set while the initramfs still has to be rebuilt, so a failed rebuild is
+# retried on the next run even though the files above are already in place.
+PENDING="${MELLO_INITRAMFS_PENDING:-$HOME/.mello-initramfs-pending}"
 say() { echo "[boot-screen] $*"; }
 
 # 1. Display drivers in the initramfs. The Touch Display 2 needs its panel,
@@ -74,8 +77,12 @@ fi
 sudo systemctl disable ModemManager 2>/dev/null || true
 
 sudo systemctl daemon-reload
-if [ "$NEW_INITRAMFS" = true ]; then
+[ "$NEW_INITRAMFS" = true ] && touch "$PENDING"
+if [ -e "$PENDING" ]; then
   say "Rebuilding the initramfs (takes a minute on a Pi 3)"
   sudo update-initramfs -u
+  rm -f "$PENDING"
+  say "Done: the new boot screen shows from the next reboot"
+else
+  say "Done"
 fi
-say "Done"
