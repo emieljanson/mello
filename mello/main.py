@@ -20,6 +20,7 @@ from .config import (
 )
 from .app import Mello, ScreenUnavailable
 from . import crash_log
+from .utils import boot_time_note
 
 
 def setup_logging():
@@ -78,7 +79,7 @@ def setup_logging():
 def log_system_info(logger: logging.Logger):
     """Log system information at startup."""
     logger.info('=' * 50)
-    logger.info('MELLO STARTUP')
+    logger.info(f'MELLO STARTUP{boot_time_note()}')
     logger.info('=' * 50)
     
     # Python version

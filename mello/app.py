@@ -33,7 +33,7 @@ from .app_parts.diagnostics import DiagnosticsMixin, HEALTH_REPORT_EVERY  # noqa
 from .app_parts.spotify_sync import SpotifySyncMixin
 from .app_parts.touch_input import TouchInputMixin
 from .app_parts.focus_playback import FocusPlaybackMixin
-from .utils import run_async, get_runtime_version_label, set_system_volume
+from .utils import run_async, get_runtime_version_label, set_system_volume, boot_time_note
 
 logger = logging.getLogger(__name__)
 
@@ -474,7 +474,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             logger.info('Running in MOCK MODE')
             self._startup_ready = True
         
-        logger.info('Entering main loop...')
+        logger.info(f'Entering main loop...{boot_time_note()}')
 
     def _shutdown(self):
         """Save progress and let go of everything (after the main loop ended)."""

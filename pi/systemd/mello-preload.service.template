@@ -1,0 +1,18 @@
+[Unit]
+Description=Read Mello's screen libraries early so the first frame comes sooner
+# Starts with the very first boot jobs (see mello/preload.py). Nothing waits
+# for it: it only fills the page cache before mello-native needs the files.
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__HOME__/mello
+ExecStart=__HOME__/mello/venv/bin/python -m mello.preload
+Nice=5
+TimeoutStartSec=120
+
+[Install]
+WantedBy=sysinit.target

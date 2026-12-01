@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable, Dict, Optional, Tuple
 
 from ..config import COLORS, COVER_SIZE, COVER_SIZE_SMALL, SCREEN_WIDTH, SCREEN_HEIGHT
+from ..utils import boot_time_note
 from .bitmaps import Bitmaps
 from .renderer import Scene, Picture
 
@@ -44,7 +45,7 @@ class SlintDisplay:
         started = time.monotonic()
         module = slint.load_file(str(SLINT_FILE))
         self.window = module.MelloWindow()
-        logger.info(f'Slint window ready in {time.monotonic() - started:.2f}s')
+        logger.info(f'Slint window ready in {time.monotonic() - started:.2f}s{boot_time_note()}')
         self.bitmaps = bitmaps
         self.renderer = None
         self.image_cache = None

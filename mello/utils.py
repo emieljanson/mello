@@ -28,6 +28,23 @@ def run_async(fn, *args):
     _executor.submit(wrapper)
 
 
+def seconds_since_boot():
+    """Seconds since the kernel started (None off Linux), for boot timing in the log."""
+    try:
+        with open('/proc/uptime') as f:
+            return float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def boot_time_note() -> str:
+    """' (38.2 s after boot)' while the speaker has just started, else ''."""
+    up = seconds_since_boot()
+    if up is None or up > 600:
+        return ''
+    return f' ({up:.1f} s after boot)'
+
+
 def get_runtime_version_label() -> str:
     """Return a short runtime version label from git metadata.
 
