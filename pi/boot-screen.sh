@@ -36,7 +36,7 @@ fi
 
 # 2. The boot logo is the app's start screen (pi/plymouth/make-splash.py).
 if [ -d "$THEME_DIR" ]; then
-  for f in mello-splash.png mello.script mello.plymouth; do
+  for f in mello-splash.png bar-track.png bar-fill.png mello.script mello.plymouth; do
     if ! cmp -s "$CODE_DIR/pi/plymouth/$f" "$THEME_DIR/$f"; then
       sudo cp "$CODE_DIR/pi/plymouth/$f" "$THEME_DIR/$f"
       NEW_INITRAMFS=true

@@ -1,12 +1,39 @@
-// The boot screen: the same picture the app starts with (see make-splash.py),
-// shown as soon as the screen is up and kept until the app draws over it.
+// The boot screen: the same picture the app starts with, with a loading bar
+// under the logo. GENERATED from mello.script.in by make-splash.py, which
+// fills in where the bar is (the spot the app's first frame has it).
 Window.SetBackgroundTopColor(0.05, 0.05, 0.05);
 Window.SetBackgroundBottomColor(0.05, 0.05, 0.05);
 
 splash.image = Image("mello-splash.png");
+splash.x = Window.GetX() + (Window.GetWidth() - splash.image.GetWidth()) / 2;
+splash.y = Window.GetY() + (Window.GetHeight() - splash.image.GetHeight()) / 2;
 splash.sprite = Sprite(splash.image);
-splash.sprite.SetX(Window.GetX() + (Window.GetWidth() - splash.image.GetWidth()) / 2);
-splash.sprite.SetY(Window.GetY() + (Window.GetHeight() - splash.image.GetHeight()) / 2);
+splash.sprite.SetPosition(splash.x, splash.y, 0);
+
+// Track (a little lighter than the background), then the purple fill: its
+// rounded left end, and from there a piece of the full bar's right part, so
+// both ends stay round at any length.
+bar.x = splash.x + 520;
+bar.y = splash.y + 459;
+bar.track = Image("bar-track.png");
+bar.fill = Image("bar-fill.png");
+bar.w = bar.fill.GetWidth();
+bar.h = bar.fill.GetHeight();
+bar.track_sprite = Sprite(bar.track);
+bar.track_sprite.SetPosition(bar.x, bar.y, 1);
+bar.cap_sprite = Sprite(bar.fill.Crop(0, 0, bar.h / 2, bar.h));
+bar.cap_sprite.SetPosition(bar.x, bar.y, 2);
+bar.body_sprite = Sprite();
+bar.body_sprite.SetPosition(bar.x + bar.h / 2, bar.y, 2);
+
+fun progress_callback(duration, progress) {
+  width = Math.Int(progress * bar.w);
+  if (width < bar.h) width = bar.h;
+  if (width > bar.w) width = bar.w;
+  body = width - bar.h / 2;
+  bar.body_sprite.SetImage(bar.fill.Crop(bar.w - body, 0, body, bar.h));
+}
+Plymouth.SetBootProgressFunction(progress_callback);
 
 fun refresh_callback() {}
 Plymouth.SetRefreshFunction(refresh_callback);

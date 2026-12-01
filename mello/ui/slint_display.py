@@ -17,7 +17,7 @@ from typing import Callable, Dict, Optional, Tuple
 from ..config import COLORS, COVER_SIZE, COVER_SIZE_SMALL, SCREEN_WIDTH, SCREEN_HEIGHT
 from ..utils import boot_time_note
 from . import boot_logo
-from .bitmaps import Bitmaps
+from .bitmaps import Bitmaps, BOOT_BAR_GAP, BOOT_BAR_HANDOVER
 from .renderer import Scene, Picture
 
 logger = logging.getLogger(__name__)
@@ -45,6 +45,7 @@ class SlintDisplay:
         self._slint = slint
         started = time.monotonic()
         module = slint.load_file(str(SLINT_FILE))
+        boot_logo.load_screen_libraries()   # while the boot screen's bar still moves
         boot_logo.let_go()   # the logo stays up until our first frame replaces it
         self.window = module.MelloWindow()
         logger.info(f'Slint window ready in {time.monotonic() - started:.2f}s{boot_time_note()}')
@@ -72,7 +73,13 @@ class SlintDisplay:
         scene = Scene('gradient')
         key = ('logo', 320)
         w, h = self.bitmaps.size(key)
-        scene.pictures.append(Picture(key, (SCREEN_WIDTH - w) // 2, (SCREEN_HEIGHT - h) // 2, w, h))
+        logo_x = (SCREEN_WIDTH - w) // 2
+        scene.pictures.append(Picture(key, logo_x, (SCREEN_HEIGHT - h) // 2, w, h))
+        # The loading bar below it, where the boot screen left it. The panel is
+        # sideways: below the logo is towards x = 0.
+        bar = ('bootbar', round(BOOT_BAR_HANDOVER * 1000))
+        bw, bh = self.bitmaps.size(bar)
+        scene.pictures.append(Picture(bar, logo_x - BOOT_BAR_GAP - bw, (SCREEN_HEIGHT - bh) // 2, bw, bh))
         self._set_scene(scene)
         self.window.show_carousel = False
 

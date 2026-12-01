@@ -48,3 +48,22 @@ def test_a_failing_plymouth_never_stops_the_app(monkeypatch, tmp_path):
         raise OSError('no sudo')
     monkeypatch.setattr(boot_logo.subprocess, 'run', broken)
     boot_logo.let_go()   # logs, does not raise
+
+
+def test_screen_libraries_load_only_while_the_boot_screen_shows(monkeypatch, tmp_path):
+    loaded = []
+    monkeypatch.setattr(boot_logo.ctypes, 'CDLL', lambda path: loaded.append(path))
+    monkeypatch.setattr(boot_logo.glob, 'glob', lambda pattern: [pattern])
+    _record(monkeypatch, tmp_path, running=False)
+    boot_logo.load_screen_libraries()
+    assert loaded == []
+    _record(monkeypatch, tmp_path, running=True)
+    boot_logo.load_screen_libraries()
+    assert len(loaded) == len(boot_logo.SCREEN_LIBRARIES)
+
+
+def test_boot_bar_is_turned_like_the_rest_of_the_screen():
+    from mello.config import ICONS_DIR
+    from mello.ui.bitmaps import Bitmaps, BOOT_BAR_WIDTH, BOOT_BAR_HEIGHT
+    bar = Bitmaps(ICONS_DIR).image(('bootbar', 950))
+    assert bar.size == (BOOT_BAR_HEIGHT, BOOT_BAR_WIDTH)

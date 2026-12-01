@@ -1083,3 +1083,21 @@ def test_boot_splash_matches_what_the_app_draws_first():
     # Pillow versions scale the logo a hair differently; the picture is the same.
     diff = ImageChops.difference(drawn, shipped)
     assert sum(1 for p in diff.getdata() if max(p) > 24) < 500
+
+
+def test_boot_bar_sits_where_the_apps_first_frame_has_it():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('make_splash', ROOT / 'pi/plymouth/make-splash.py')
+    make_splash = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make_splash)
+    # The shipped script is the generated one (bar position filled in).
+    assert (ROOT / 'pi/plymouth/mello.script').read_text() == make_splash.script()
+    assert '@BAR_' not in make_splash.script()
+    from PIL import Image
+    from mello.ui.bitmaps import BOOT_BAR_WIDTH, BOOT_BAR_HEIGHT
+    for name in ('bar-track.png', 'bar-fill.png'):
+        assert Image.open(ROOT / 'pi/plymouth' / name).size == (BOOT_BAR_WIDTH, BOOT_BAR_HEIGHT)
+    # Centred under the logo in the 1280 x 720 boot screen.
+    x, y = make_splash.bar_position()
+    assert x == (1280 - BOOT_BAR_WIDTH) // 2
+    assert 410 < y < 720 // 2 + 120
