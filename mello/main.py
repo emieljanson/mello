@@ -173,6 +173,8 @@ def main():
     try:
         app = Mello(fullscreen=FULLSCREEN)
     except ScreenUnavailable as e:
+        from .ui import boot_logo
+        boot_logo.finish(keep_picture=False)   # the message goes into the console's buffer
         _wait_with_screen_error(logger, e)
         return
     SCREEN_ERROR_FILE.unlink(missing_ok=True)

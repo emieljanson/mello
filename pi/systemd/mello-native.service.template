@@ -1,9 +1,8 @@
 [Unit]
 Description=Mello Music Player
-# Plymouth hands the screen over (keeping the boot logo up) before the app
-# takes it. The login session (PAMName) used to wait for the network as well;
-# pi/migrate.sh 025 takes that out, so the app starts ~25 s sooner.
-After=mello-touch-fix.service plymouth-quit.service
+# The login session (PAMName) no longer waits for the network (pi/boot-screen.sh).
+# Plymouth's boot logo stays up until the app has drawn (mello/ui/boot_logo.py).
+After=mello-touch-fix.service
 Conflicts=getty@tty1.service
 
 [Service]

@@ -127,13 +127,7 @@ if [ -n "$BOOT_CONFIG" ]; then
   if [ -f "$BOOT_CMDLINE" ] && grep -q "console=tty1" "$BOOT_CMDLINE"; then
     sudo sed -i 's/console=tty1/console=tty3/' "$BOOT_CMDLINE"
   fi
-  # Keep Plymouth splash on framebuffer until the app renders over it
-  sudo mkdir -p /etc/systemd/system/plymouth-quit.service.d
-  cat <<'DROPEOF' | sudo tee /etc/systemd/system/plymouth-quit.service.d/retain-splash.conf > /dev/null
-[Service]
-ExecStart=
-ExecStart=-/usr/bin/plymouth quit --retain-splash
-DROPEOF
+  # The app quits Plymouth once it has drawn: see pi/boot-screen.sh (step 14)
   echo "  Plymouth boot splash configured"
   BOOT_CHANGED=true
 fi
@@ -376,18 +370,9 @@ if [ -d /etc/cloud ] && grep -qE 'status: (done|error)' <<<"$CLOUD_STATUS"; then
 fi
 
 # ============================================
-# 14. Faster screen at power-on (same as pi/migrate.sh 025)
+# 14. Mello logo from power-on, screen sooner (same as pi/migrate.sh 025)
 # ============================================
-# Login sessions (mello-native has one) wait for network.target by default;
-# the screen does not need the network. ModemManager has nothing to do here.
-USER_SESSIONS=/usr/lib/systemd/system/systemd-user-sessions.service
-[ -f "$USER_SESSIONS" ] || USER_SESSIONS=/lib/systemd/system/systemd-user-sessions.service
-if [ -f "$USER_SESSIONS" ] && grep -qE '^After=(.* )?network\.target( |$)' "$USER_SESSIONS"; then
-  sed -E '/^After=/{s/(=| )network\.target( |$)/\1\2/;s/  +/ /g;s/ +$//;}' "$USER_SESSIONS" \
-    | sudo tee /etc/systemd/system/systemd-user-sessions.service > /dev/null
-fi
-sudo systemctl disable ModemManager 2>/dev/null || true
-sudo systemctl daemon-reload
+bash ~/mello/pi/boot-screen.sh "$MELLO_USER" ~/mello
 
 # ============================================
 # Done!

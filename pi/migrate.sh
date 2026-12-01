@@ -1103,28 +1103,13 @@ _migrate_024() {
 }
 
 # ============================================
-# Migration 025: Faster screen at power-on
+# Migration 025: Mello logo from power-on, screen sooner
 # ============================================
-# mello-native opens a login session (PAMName=login), and Debian lets login
-# sessions start only after network.target, i.e. once NetworkManager is up:
-# ~25 s after the rest of the system on a Pi 3. The screen does not need the
-# network, so this copy of systemd-user-sessions.service leaves it out (a
-# drop-in cannot remove an After=). ModemManager has nothing to manage on a
-# speaker but reads ~8 MB from the SD card at every boot. The new boot logo
-# itself is installed by auto-update.sh (Plymouth theme sync).
+# See pi/boot-screen.sh: display drivers in the initramfs (screen on at ~3 s
+# instead of ~27 s), the app's start screen as boot logo, kept until the app
+# takes over, and no wait for the network before the app starts.
 _migrate_025() {
-  local UNIT_DIR="${MELLO_SYSTEMD_DIR:-/etc/systemd/system}"
-  local VENDOR="${MELLO_VENDOR_UNIT_DIR:-/usr/lib/systemd/system}/systemd-user-sessions.service"
-  [ -f "$VENDOR" ] || VENDOR="/lib/systemd/system/systemd-user-sessions.service"
-  if [ -f "$VENDOR" ] && grep -qE '^After=(.* )?network\.target( |$)' "$VENDOR"; then
-    sed -E '/^After=/{s/(=| )network\.target( |$)/\1\2/;s/  +/ /g;s/ +$//;}' "$VENDOR" \
-      | sudo tee "$UNIT_DIR/systemd-user-sessions.service" > /dev/null || return 1
-    log "Login sessions no longer wait for the network"
-  else
-    log "systemd-user-sessions does not wait for the network here, nothing to do"
-  fi
-  sudo systemctl disable --now ModemManager 2>/dev/null || true
-  sudo systemctl daemon-reload
+  bash "${MELLO_HOME:-$HOME}/mello/pi/boot-screen.sh" "$MELLO_USER" "${MELLO_HOME:-$HOME}/mello"
 }
 
 # ============================================
@@ -1212,7 +1197,7 @@ MIGRATIONS_OK=true
   run_migration "022" "Make the speaker PipeWire's default output" &&
   run_migration "023" "WiFi watchdog outside the app" &&
   run_migration "024" "go-librespot is gone" &&
-  run_migration "025" "Faster screen at power-on"
+  run_migration "025" "Mello logo from power-on, screen sooner"
 } || MIGRATIONS_OK=false
 
 CODE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

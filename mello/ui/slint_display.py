@@ -16,6 +16,7 @@ from typing import Callable, Dict, Optional, Tuple
 
 from ..config import COLORS, COVER_SIZE, COVER_SIZE_SMALL, SCREEN_WIDTH, SCREEN_HEIGHT
 from ..utils import boot_time_note
+from . import boot_logo
 from .bitmaps import Bitmaps
 from .renderer import Scene, Picture
 
@@ -44,6 +45,7 @@ class SlintDisplay:
         self._slint = slint
         started = time.monotonic()
         module = slint.load_file(str(SLINT_FILE))
+        boot_logo.let_go()   # the logo stays up until our first frame replaces it
         self.window = module.MelloWindow()
         logger.info(f'Slint window ready in {time.monotonic() - started:.2f}s{boot_time_note()}')
         self.bitmaps = bitmaps
