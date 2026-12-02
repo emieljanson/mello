@@ -528,3 +528,13 @@ def test_main_loop_leaves_an_open_menu_alone():
     o.setup_menu.is_open = False
     o.offer()
     assert o.opened == 0                        # the owner was already in the menu
+
+
+def test_a_failed_lookup_of_known_networks_does_not_skip_the_wait():
+    w = World()
+    w.keeper._saved = lambda: None          # nmcli did not answer
+    w.online = False
+    w.wait(0)
+    assert not w.keeper.setup_wanted
+    w.wait(SETUP_AFTER)
+    assert w.keeper.setup_wanted

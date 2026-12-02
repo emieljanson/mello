@@ -36,15 +36,20 @@ SETUP_AFTER = 180
 _NOT_OURS = {'Mello-Setup', 'mello-ap', 'mello-setup'}
 
 
-def saved_networks() -> List[str]:
-    """Names of the WiFi networks this speaker has joined before."""
+def saved_networks() -> Optional[List[str]]:
+    """Names of the WiFi networks this speaker has joined before.
+
+    None when NetworkManager could not be asked (not the same as none saved).
+    """
     try:
         result = subprocess.run(
             ['nmcli', '-t', '-f', 'NAME,TYPE', 'con', 'show'],
             capture_output=True, text=True, timeout=5,
         )
     except Exception:
-        return []
+        return None
+    if result.returncode != 0:
+        return None
     names = []
     for line in result.stdout.splitlines():
         name, _, kind = line.rpartition(':')
@@ -119,7 +124,7 @@ class WifiKeeper:
         self,
         is_online: Callable[[], bool],
         is_busy: Callable[[], bool],
-        saved: Callable[[], List[str]] = saved_networks,
+        saved: Callable[[], Optional[List[str]]] = saved_networks,
         join: Callable[[], str] = join_known_network,
         clock: Callable[[], float] = time.time,
         link_summary: Callable[[], str] = wifi_link_summary,
@@ -207,7 +212,8 @@ class WifiKeeper:
         if not self._setup_asked:
             # Decided before rejoining, which can take minutes.
             names = self._saved()
-            if not names or now - self._offline_since >= SETUP_AFTER:
+            # (A failed lookup is no reason to skip the wait.)
+            if names == [] or now - self._offline_since >= SETUP_AFTER:
                 logger.info(f'WiFi keeper: offline for {now - self._offline_since:.0f}s '
                             f'(known: {names or "none"}), WiFi screen wanted')
                 self._setup_asked = True
