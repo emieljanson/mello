@@ -7,6 +7,11 @@ something asks again the speaker stays offline, even with the network back
 and in range: it then sat on the WiFi screen all night. So while Mello is
 offline, this asks again: a few times straight away, since on some speakers
 only about half the attempts get through, then every half minute.
+
+It also says when the owner should see the WiFi screen: straight away on a
+Mello that knows no network yet (new, or reset), and after a while when the
+networks it knows are out of reach (moved to another house). Rejoining goes
+on underneath, and the screen closes again once the connection is back.
 """
 import logging
 import re
@@ -24,18 +29,27 @@ RETRY_EVERY = 30      # seconds between rounds of our own attempts
 QUICK_TRIES = 3       # attempts in a row per round
 _JOIN_WAIT = 30       # NetworkManager's own limit for one attempt
 _CONNECT_TIMEOUT = _JOIN_WAIT + 10
+# Offline this long with networks it knows: show the WiFi screen. A WiFi
+# blip or a router that restarts (1-2 minutes) must not land a child in WiFi
+# setup; a speaker in another house gets there within a few minutes.
+SETUP_AFTER = 180
 _NOT_OURS = {'Mello-Setup', 'mello-ap', 'mello-setup'}
 
 
-def saved_networks() -> List[str]:
-    """Names of the WiFi networks this speaker has joined before."""
+def saved_networks() -> Optional[List[str]]:
+    """Names of the WiFi networks this speaker has joined before.
+
+    None when NetworkManager could not be asked (not the same as none saved).
+    """
     try:
         result = subprocess.run(
             ['nmcli', '-t', '-f', 'NAME,TYPE', 'con', 'show'],
             capture_output=True, text=True, timeout=5,
         )
     except Exception:
-        return []
+        return None
+    if result.returncode != 0:
+        return None
     names = []
     for line in result.stdout.splitlines():
         name, _, kind = line.rpartition(':')
@@ -110,7 +124,7 @@ class WifiKeeper:
         self,
         is_online: Callable[[], bool],
         is_busy: Callable[[], bool],
-        saved: Callable[[], List[str]] = saved_networks,
+        saved: Callable[[], Optional[List[str]]] = saved_networks,
         join: Callable[[], str] = join_known_network,
         clock: Callable[[], float] = time.time,
         link_summary: Callable[[], str] = wifi_link_summary,
@@ -131,6 +145,9 @@ class WifiKeeper:
         self._setup_seen = False
         self._offline_since: Optional[float] = None
         self._last_try = 0.0
+        # Once per time offline: the WiFi screen should come up by itself.
+        self._setup_wanted = False
+        self._setup_asked = False
         self._restored = threading.Event()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -149,6 +166,15 @@ class WifiKeeper:
             self._restored.clear()
             return True
         return False
+
+    @property
+    def setup_wanted(self) -> bool:
+        """True while the WiFi screen should open by itself (see setup_shown)."""
+        return self._setup_wanted
+
+    def setup_shown(self):
+        """The WiFi screen is up: do not ask again until the next time offline."""
+        self._setup_wanted = False
 
     def _run(self):
         logger.info(f'WiFi keeper: started ({self._link_summary()})')
@@ -173,6 +199,8 @@ class WifiKeeper:
                     self._on_restored(offline, self._rounds, signal_dbm(link))
                 self._rounds = 0
                 self._setup_seen = False
+            self._setup_wanted = False
+            self._setup_asked = False
             return
         if self._offline_since is None:
             self._offline_since = now
@@ -180,10 +208,21 @@ class WifiKeeper:
         if self._is_busy():
             self._setup_seen = True
             return
+        names = None
+        if not self._setup_asked:
+            # Decided before rejoining, which can take minutes.
+            names = self._saved()
+            # (A failed lookup is no reason to skip the wait.)
+            if names == [] or now - self._offline_since >= SETUP_AFTER:
+                logger.info(f'WiFi keeper: offline for {now - self._offline_since:.0f}s '
+                            f'(known: {names or "none"}), WiFi screen wanted')
+                self._setup_asked = True
+                self._setup_wanted = True
         if now - self._offline_since < OFFLINE_GRACE or now - self._last_try < RETRY_EVERY:
             return
         self._last_try = now
-        names = self._saved()
+        if names is None:
+            names = self._saved()
         if not names:
             return      # a Mello that never joined a network has nothing to go back to
         logger.info(f'WiFi keeper: offline for {now - self._offline_since:.0f}s, rejoining (known: {names})')

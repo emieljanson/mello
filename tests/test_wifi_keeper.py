@@ -1,5 +1,5 @@
 """The speaker gets itself back onto a WiFi network it already knows."""
-from mello.managers.wifi_keeper import WifiKeeper, OFFLINE_GRACE, RETRY_EVERY, QUICK_TRIES
+from mello.managers.wifi_keeper import WifiKeeper, OFFLINE_GRACE, RETRY_EVERY, QUICK_TRIES, SETUP_AFTER
 from mello.managers.setup_menu import SetupMenu
 from mello.models import MenuState
 
@@ -136,7 +136,7 @@ def make_menu(toasts):
 def test_wifi_screen_that_opened_by_itself_closes_when_the_connection_returns():
     toasts = []
     menu = make_menu(toasts)
-    menu.show_wifi()                    # what start-up does when offline
+    menu.show_wifi()                    # what Mello does when it cannot get online
     assert menu.state == MenuState.WIFI_LIST
     menu.network_restored()
     assert menu.state == MenuState.CLOSED
@@ -427,3 +427,114 @@ def test_link_summary_reads_access_point_signal_and_power_save(monkeypatch):
     monkeypatch.setattr(wifi_keeper.subprocess, 'run',
                         lambda cmd, **kw: SimpleNamespace(stdout=outputs[cmd[3]]))
     assert wifi_keeper.wifi_link_summary() == 'ap 08:36:c9:73:ed:8f, freq 2452.0, signal -66 dBm, power save: off'
+
+
+def test_a_mello_that_knows_no_network_asks_for_wifi_at_once():
+    w = World(saved=())
+    w.online = False
+    w.wait(0)
+    assert w.keeper.setup_wanted        # nothing to wait for: show the WiFi screen
+    w.keeper.setup_shown()
+    for _ in range(20):
+        w.wait(15)
+    assert not w.keeper.setup_wanted    # once, not again after it was closed
+
+
+def test_known_networks_out_of_reach_ask_for_wifi_after_a_while():
+    w = World()
+    w.online = False
+    w.wait(0)
+    w.wait(SETUP_AFTER - 1)
+    assert not w.keeper.setup_wanted    # a router restarting is not a reason
+    w.wait(1)
+    assert w.keeper.setup_wanted        # moved house: the owner gets the WiFi screen
+    assert w.joins == QUICK_TRIES       # rejoining goes on underneath
+
+
+def test_asks_again_the_next_time_it_is_offline():
+    w = World(saved=())
+    w.online = False
+    w.wait(0)
+    w.keeper.setup_shown()
+    w.online = True
+    w.wait(15)
+    assert not w.keeper.setup_wanted
+    w.online = False
+    w.wait(15)
+    assert w.keeper.setup_wanted
+
+
+def test_a_short_drop_does_not_ask():
+    w = World()
+    w.online = False
+    w.wait(0)
+    w.wait(15)
+    w.online = True
+    w.wait(15)
+    assert not w.keeper.setup_wanted
+
+
+def test_while_setting_up_wifi_it_does_not_ask():
+    w = World(saved=())
+    w.online = False
+    w.busy = True
+    w.wait(0)
+    w.wait(SETUP_AFTER)
+    assert not w.keeper.setup_wanted
+
+
+class _Offer:
+    """Just what Mello's main loop needs to open the WiFi screen by itself."""
+
+    def __init__(self, playing=False, menu_open=False):
+        from types import SimpleNamespace
+        self.keeper = World(saved=())
+        self.keeper.online = False
+        self.keeper.wait(0)
+        self.opened = 0
+        outer = self
+        self.wifi_keeper = self.keeper.keeper
+        self.now_playing = SimpleNamespace(playing=playing)
+        self._cached_has_network = True
+        self.setup_menu = SimpleNamespace(
+            is_open=menu_open, show_wifi=lambda: setattr(outer, 'opened', outer.opened + 1))
+
+    def offer(self):
+        from mello.app import Mello
+        Mello._offer_wifi_setup(self)
+
+
+def test_main_loop_opens_the_wifi_screen_once():
+    o = _Offer()
+    o.offer()
+    o.offer()
+    assert o.opened == 1
+    assert o._cached_has_network is False      # the home screen says so straight away
+
+
+def test_main_loop_waits_while_music_still_plays():
+    o = _Offer(playing=True)
+    o.offer()
+    assert o.opened == 0
+    o.now_playing.playing = False
+    o.offer()
+    assert o.opened == 1
+
+
+def test_main_loop_leaves_an_open_menu_alone():
+    o = _Offer(menu_open=True)
+    o.offer()
+    assert o.opened == 0
+    o.setup_menu.is_open = False
+    o.offer()
+    assert o.opened == 0                        # the owner was already in the menu
+
+
+def test_a_failed_lookup_of_known_networks_does_not_skip_the_wait():
+    w = World()
+    w.keeper._saved = lambda: None          # nmcli did not answer
+    w.online = False
+    w.wait(0)
+    assert not w.keeper.setup_wanted
+    w.wait(SETUP_AFTER)
+    assert w.keeper.setup_wanted
