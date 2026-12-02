@@ -387,7 +387,6 @@ class SpotifySyncMixin:
         Tries quickly first (every 2s for ~20s) since the engine usually
         boots within 10s on Pi. Falls back to slower retries after that.
         """
-        start_time = time.time()
         max_retries = 20
         for attempt in range(max_retries):
             try:
@@ -405,15 +404,8 @@ class SpotifySyncMixin:
             logger.error(f'Failed to connect to the Spotify engine after {max_retries} attempts')
 
         self._startup_ready = True
-
-        # Give NetworkManager time to auto-connect to a known network
-        elapsed = time.time() - start_time
-        if elapsed < 10:
-            time.sleep(10 - elapsed)
-
-        if not self._has_network_connection():
-            logger.info('No network connection detected, opening WiFi setup')
-            self.setup_menu.show_wifi()
+        # No network: the WiFi keeper opens the WiFi screen (_offer_wifi_setup),
+        # without waiting for the Spotify engine.
     
     def _save_temp_item(self):
         """Save the current temp item to catalog."""

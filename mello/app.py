@@ -477,6 +477,24 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         
         logger.info(f'Entering main loop...{boot_time_note()}')
 
+    def _offer_wifi_setup(self):
+        """Open the WiFi screen by itself when Mello cannot get online.
+
+        A new Mello (or one in another house) then shows how to set up WiFi
+        without anyone having to find Settings. Not over music that still
+        plays from its buffer, and not over a menu someone has open: then it
+        waits, or leaves it to them. It closes by itself when the connection
+        comes back (SetupMenu.network_restored).
+        """
+        if not self.wifi_keeper.setup_wanted or self.now_playing.playing:
+            return
+        self.wifi_keeper.setup_shown()
+        self._cached_has_network = False
+        if self.setup_menu.is_open:
+            return
+        logger.info('No network connection, opening WiFi setup')
+        self.setup_menu.show_wifi()
+
     def _shutdown(self):
         """Save progress and let go of everything (after the main loop ended)."""
         # Save progress before shutdown
@@ -688,6 +706,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         if self.wifi_keeper.take_restored():
             self._cached_has_network = True
             self.setup_menu.network_restored()
+        self._offer_wifi_setup()
         self.setup_menu.update()
 
         # Volume hold detection: open menu after MENU_HOLD_TIME seconds
