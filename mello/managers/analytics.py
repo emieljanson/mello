@@ -35,6 +35,7 @@ per architecture before dropping something only 64-bit can run.
 """
 import time
 import atexit
+import importlib.util
 import socket
 import threading
 import logging
@@ -52,11 +53,65 @@ logger = logging.getLogger(__name__)
 # asking it to stop (seen on a speaker without WiFi: 4 s spent here).
 FLUSH_TIMEOUT = 1.5
 
-try:
-    from posthog import Posthog
-    HAS_POSTHOG = True
-except ImportError:
-    HAS_POSTHOG = False
+HAS_POSTHOG = importlib.util.find_spec('posthog') is not None
+# Imported on first use, in the background (_PosthogLater): together with
+# requests it took ~7 s of a Pi 3's boot before Mello could draw.
+Posthog = None
+
+
+class _PosthogLater:
+    """The PostHog client, made in a background thread. Events sent before it
+    is ready wait in a list and go out once it is."""
+
+    def __init__(self, api_key: str, host: str):
+        self._client = None
+        self._pending = []
+        self._lock = threading.Lock()
+        self._ready = threading.Event()
+        threading.Thread(target=self._make, args=(api_key, host),
+                         daemon=True, name='analytics-init').start()
+
+    def _make(self, api_key: str, host: str):
+        global Posthog
+        client = None
+        try:
+            if Posthog is None:
+                from posthog import Posthog as cls
+                Posthog = cls
+            client = Posthog(api_key, host=host)
+        except Exception as e:
+            logger.warning(f'Analytics: PostHog init failed: {e}')
+        with self._lock:
+            self._client = client
+            pending, self._pending = self._pending, []
+            self._ready.set()
+        for args, kwargs in pending:
+            self._send(client, args, kwargs)
+
+    @staticmethod
+    def _send(client, args, kwargs):
+        if client is None:
+            return
+        try:
+            client.capture(*args, **kwargs)
+        except Exception as e:
+            logger.warning(f'Analytics: capture failed: {e}')
+
+    def capture(self, *args, **kwargs):
+        with self._lock:
+            if not self._ready.is_set():
+                self._pending.append((args, kwargs))
+                return
+        self._send(self._client, args, kwargs)
+
+    def shutdown(self):
+        self._ready.wait(FLUSH_TIMEOUT)
+        if self._client is not None:
+            self._client.shutdown()
+
+    @property
+    def join(self):
+        return getattr(self._client, 'join', None)
 
 
 class UsageTracker:
@@ -91,7 +146,8 @@ class UsageTracker:
             return
 
         try:
-            self._posthog = Posthog(api_key, host=host)
+            # Already imported (or replaced in a test): no reason to wait.
+            self._posthog = Posthog(api_key, host=host) if Posthog else _PosthogLater(api_key, host)
             self._enabled = True
             logger.info('Analytics: PostHog enabled')
         except Exception as e:

@@ -33,3 +33,21 @@ def test_as_a_service_lines_go_to_the_log_file_only(monkeypatch, tmp_path):
 
 def test_at_a_terminal_lines_are_also_printed(monkeypatch, tmp_path):
     assert sorted(handlers_after_setup(monkeypatch, tmp_path, isatty=True)) == ['RotatingFileHandler', 'StreamHandler']
+
+
+def test_lazy_module_imports_on_first_use():
+    import sys
+    from mello.utils import LazyModule
+    sys.modules.pop('colorsys', None)
+    lazy = LazyModule('colorsys')
+    assert 'colorsys' not in sys.modules
+    assert lazy.rgb_to_hsv(1, 0, 0)[0] == 0
+    assert 'colorsys' in sys.modules
+
+
+def test_screen_starts_without_the_network_libraries():
+    import subprocess, sys
+    code = ("import sys, mello.main; "
+            "print(sorted(m for m in ('requests', 'websocket', 'posthog') if m in sys.modules))")
+    out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == '[]'

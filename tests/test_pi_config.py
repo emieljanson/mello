@@ -910,3 +910,194 @@ def test_spaced_engine_setting_counts_as_explicit(tmp_path):
     out, head = _run_soloist_hold(tmp_path, repo)
     assert 'HELD' in out and head == last
 
+
+
+# --- Faster screen at power-on --------------------------------------------
+
+VENDOR_USER_SESSIONS = textwrap.dedent('''\
+    [Unit]
+    Description=Permit User Sessions
+    Documentation=man:systemd-user-sessions.service(8)
+    After=remote-fs.target nss-user-lookup.target network.target home.mount
+
+    [Service]
+    Type=oneshot
+    RemainAfterExit=yes
+    ExecStart=/usr/lib/systemd/systemd-user-sessions start
+    ExecStop=/usr/lib/systemd/systemd-user-sessions stop
+    ''')
+
+
+def _run_boot_screen(tmp_path, vendor_text=VENDOR_USER_SESSIONS, overlay=True):
+    etc = tmp_path / 'etc'
+    (etc / 'initramfs-tools').mkdir(parents=True)
+    (etc / 'initramfs-tools/modules').write_text('# modules\n')
+    (etc / 'sudoers.d').mkdir()
+    (etc / 'systemd/system/plymouth-quit.service.d').mkdir(parents=True)
+    (etc / 'systemd/system/plymouth-quit.service.d/retain-splash.conf').write_text('old')
+    vendor = tmp_path / 'vendor'
+    vendor.mkdir()
+    (vendor / 'systemd-user-sessions.service').write_text(vendor_text)
+    config = tmp_path / 'config.txt'
+    config.write_text('dtoverlay=vc4-kms-dsi-ili9881-5inch,rotation=90\n' if overlay else '')
+    theme = tmp_path / 'theme'
+    theme.mkdir()
+    (theme / 'mello-logo-boot.png').write_text('old')
+    calls = tmp_path / 'calls'
+    script = textwrap.dedent(f'''\
+        export MELLO_INITRAMFS_PENDING={str(tmp_path / 'pending')!r}
+        export MELLO_ETC={str(etc)!r} MELLO_VENDOR_UNIT_DIR={str(vendor)!r}
+        export MELLO_BOOT_CONFIG={str(config)!r} MELLO_THEME_DIR={str(theme)!r}
+        sudo() {{
+          case "$1" in
+            systemctl|update-initramfs|visudo) echo "$*" >> {str(calls)!r};;
+            *) "$@";;
+          esac
+        }}
+        export -f sudo
+        bash {str(ROOT / 'pi/boot-screen.sh')!r} mello {str(ROOT)!r}
+        ''')
+    result = subprocess.run(['bash'], input=script, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    return etc, theme, calls.read_text()
+
+
+def test_login_sessions_and_so_the_screen_no_longer_wait_for_the_network(tmp_path):
+    etc, _, calls = _run_boot_screen(tmp_path)
+    override = (etc / 'systemd/system/systemd-user-sessions.service').read_text()
+    assert 'After=remote-fs.target nss-user-lookup.target home.mount\n' in override
+    # Everything else is the vendor's unit, unchanged.
+    assert override == VENDOR_USER_SESSIONS.replace(' network.target', '')
+    assert 'disable ModemManager' in calls
+    assert 'daemon-reload' in calls
+
+
+def test_a_unit_without_the_network_wait_is_left_alone(tmp_path):
+    etc, _, _ = _run_boot_screen(tmp_path, VENDOR_USER_SESSIONS.replace(' network.target', ''))
+    assert not (etc / 'systemd/system/systemd-user-sessions.service').exists()
+
+
+def test_screen_drivers_load_in_the_first_seconds(tmp_path):
+    etc, _, calls = _run_boot_screen(tmp_path)
+    modules = (etc / 'initramfs-tools/modules').read_text().split()
+    for m in ('i2c_bcm2835', 'i2c_mux_pinctrl', 'rpi_panel_v2_regulator', 'panel_ilitek_ili9881c', 'vc4'):
+        assert m in modules
+    assert 'update-initramfs -u' in calls
+
+
+def test_running_it_again_adds_nothing_and_rebuilds_nothing(tmp_path):
+    etc, _, _ = _run_boot_screen(tmp_path)
+    modules = (etc / 'initramfs-tools/modules').read_text()
+    (tmp_path / 'calls').unlink()
+    script_env = tmp_path / 'again'
+    script_env.mkdir()
+    # Second run on the same /etc and theme
+    result = subprocess.run(['bash'], text=True, capture_output=True, input=textwrap.dedent(f'''\
+        export MELLO_INITRAMFS_PENDING={str(tmp_path / 'pending')!r}
+        export MELLO_ETC={str(etc)!r} MELLO_VENDOR_UNIT_DIR={str(tmp_path / 'vendor')!r}
+        export MELLO_BOOT_CONFIG={str(tmp_path / 'config.txt')!r} MELLO_THEME_DIR={str(tmp_path / 'theme')!r}
+        sudo() {{ case "$1" in systemctl|update-initramfs|visudo) echo "$*" >> {str(tmp_path / 'calls')!r};; *) "$@";; esac; }}
+        export -f sudo
+        bash {str(ROOT / 'pi/boot-screen.sh')!r} mello {str(ROOT)!r}
+        '''))
+    assert result.returncode == 0, result.stderr
+    assert (etc / 'initramfs-tools/modules').read_text() == modules
+    assert 'update-initramfs' not in (tmp_path / 'calls').read_text()
+
+
+def test_a_failed_initramfs_rebuild_is_retried(tmp_path):
+    (tmp_path / 'pending').write_text('')   # left by a run whose rebuild failed
+    etc, _, _ = _run_boot_screen(tmp_path)
+    (tmp_path / 'calls').unlink()
+    (tmp_path / 'pending').write_text('')
+    result = subprocess.run(['bash'], text=True, capture_output=True, input=textwrap.dedent(f'''\\
+        export MELLO_INITRAMFS_PENDING={str(tmp_path / 'pending')!r}
+        export MELLO_ETC={str(etc)!r} MELLO_VENDOR_UNIT_DIR={str(tmp_path / 'vendor')!r}
+        export MELLO_BOOT_CONFIG={str(tmp_path / 'config.txt')!r} MELLO_THEME_DIR={str(tmp_path / 'theme')!r}
+        sudo() {{ case "$1" in systemctl|update-initramfs|visudo) echo "$*" >> {str(tmp_path / 'calls')!r};; *) "$@";; esac; }}
+        export -f sudo
+        bash {str(ROOT / 'pi/boot-screen.sh')!r} mello {str(ROOT)!r}
+        '''))
+    assert result.returncode == 0, result.stderr
+    assert 'update-initramfs -u' in (tmp_path / 'calls').read_text()
+    assert not (tmp_path / 'pending').exists()
+
+
+def test_other_displays_keep_their_initramfs(tmp_path):
+    etc, _, calls = _run_boot_screen(tmp_path, overlay=False)
+    assert 'vc4' not in (etc / 'initramfs-tools/modules').read_text()
+
+
+def test_the_app_not_the_boot_quits_the_logo(tmp_path):
+    etc, theme, _ = _run_boot_screen(tmp_path)
+    for unit in ('plymouth-quit', 'plymouth-quit-wait'):
+        conf = (etc / f'systemd/system/{unit}.service.d/mello.conf').read_text()
+        assert 'ExecStart=\nExecStart=/bin/true' in conf
+    assert not (etc / 'systemd/system/plymouth-quit.service.d/retain-splash.conf').exists()
+    rule = (etc / 'sudoers.d/mello-plymouth').read_text()
+    assert rule == ('mello ALL=(root) NOPASSWD: /usr/bin/plymouth deactivate, '
+                    '/usr/bin/plymouth quit, /usr/bin/plymouth quit --retain-splash\n')
+    # The new logo is installed, the old one gone.
+    assert (theme / 'mello-splash.png').read_bytes() == (ROOT / 'pi/plymouth/mello-splash.png').read_bytes()
+    assert not (theme / 'mello-logo-boot.png').exists()
+
+
+def test_new_and_existing_speakers_run_the_same_script():
+    assert 'pi/boot-screen.sh' in (ROOT / 'pi/setup.sh').read_text()
+    migrate = (ROOT / 'pi/migrate.sh').read_text()
+    assert 'run_migration "025"' in migrate
+    assert 'pi/boot-screen.sh' in migrate.split('_migrate_025() {', 1)[1].split('\n}', 1)[0]
+
+
+def test_app_keeps_its_login_session_and_does_not_hold_up_wifi():
+    unit = (ROOT / 'pi/systemd/mello-native.service.template').read_text()
+    # Realtime I/O got the screen up ~12 s sooner but WiFi ~35 s later: no music.
+    assert 'IOSchedulingClass' not in unit
+    # Still a login session on tty1 (PipeWire/WirePlumber follow the seat).
+    assert 'PAMName=login' in unit
+
+
+def test_boot_splash_is_the_apps_start_screen():
+    from PIL import Image
+    plymouth = ROOT / 'pi/plymouth'
+    script = (plymouth / 'mello.script').read_text()
+    assert 'Image("mello-splash.png")' in script
+    # Plymouth turns the sideways panel itself: it draws in 1280 x 720.
+    assert Image.open(plymouth / 'mello-splash.png').size == (1280, 720)
+    # Every theme file auto-update compares exists, or it would copy the theme
+    # and rebuild the initramfs on every update.
+    sync = next(line for line in (ROOT / 'pi/auto-update.sh').read_text().splitlines()
+                if line.strip().startswith('for f in') and 'mello.script' in line)
+    for name in sync.split(' in ', 1)[1].split(';', 1)[0].split():
+        assert (plymouth / name).exists(), name
+
+
+def test_boot_splash_matches_what_the_app_draws_first():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('make_splash', ROOT / 'pi/plymouth/make-splash.py')
+    make_splash = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make_splash)
+    from PIL import Image, ImageChops
+    drawn = make_splash.boot_picture()
+    shipped = Image.open(ROOT / 'pi/plymouth/mello-splash.png').convert('RGB')
+    # Pillow versions scale the logo a hair differently; the picture is the same.
+    diff = ImageChops.difference(drawn, shipped)
+    assert sum(1 for p in diff.getdata() if max(p) > 24) < 500
+
+
+def test_boot_bar_sits_where_the_apps_first_frame_has_it():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('make_splash', ROOT / 'pi/plymouth/make-splash.py')
+    make_splash = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make_splash)
+    # The shipped script is the generated one (bar position filled in).
+    assert (ROOT / 'pi/plymouth/mello.script').read_text() == make_splash.script()
+    assert '@BAR_' not in make_splash.script()
+    from PIL import Image
+    from mello.ui.bitmaps import BOOT_BAR_WIDTH, BOOT_BAR_HEIGHT
+    for name in ('bar-track.png', 'bar-fill.png'):
+        assert Image.open(ROOT / 'pi/plymouth' / name).size == (BOOT_BAR_WIDTH, BOOT_BAR_HEIGHT)
+    # Centred under the logo in the 1280 x 720 boot screen.
+    x, y = make_splash.bar_position()
+    assert x == (1280 - BOOT_BAR_WIDTH) // 2
+    assert 410 < y < 720 // 2 + 120

@@ -20,6 +20,7 @@ from .config import (
 )
 from .app import Mello, ScreenUnavailable
 from . import crash_log
+from .utils import boot_time_note
 
 
 def setup_logging():
@@ -78,7 +79,7 @@ def setup_logging():
 def log_system_info(logger: logging.Logger):
     """Log system information at startup."""
     logger.info('=' * 50)
-    logger.info('MELLO STARTUP')
+    logger.info(f'MELLO STARTUP{boot_time_note()}')
     logger.info('=' * 50)
     
     # Python version
@@ -172,6 +173,8 @@ def main():
     try:
         app = Mello(fullscreen=FULLSCREEN)
     except ScreenUnavailable as e:
+        from .ui import boot_logo
+        boot_logo.finish(keep_picture=False)   # the message goes into the console's buffer
         _wait_with_screen_error(logger, e)
         return
     SCREEN_ERROR_FILE.unlink(missing_ok=True)

@@ -109,7 +109,7 @@ if [ -n "$BOOT_CONFIG" ]; then
     BOOT_CHANGED=true
   fi
 
-  # Plymouth boot splash (Mello logo on black during boot)
+  # Plymouth boot splash (the app's own start screen, see pi/plymouth/make-splash.py)
   echo "Installing Plymouth boot splash..."
   sudo apt-get install -y -qq plymouth plymouth-themes
   sudo mkdir -p /usr/share/plymouth/themes/mello
@@ -127,13 +127,7 @@ if [ -n "$BOOT_CONFIG" ]; then
   if [ -f "$BOOT_CMDLINE" ] && grep -q "console=tty1" "$BOOT_CMDLINE"; then
     sudo sed -i 's/console=tty1/console=tty3/' "$BOOT_CMDLINE"
   fi
-  # Keep Plymouth splash on framebuffer until the app renders over it
-  sudo mkdir -p /etc/systemd/system/plymouth-quit.service.d
-  cat <<'DROPEOF' | sudo tee /etc/systemd/system/plymouth-quit.service.d/retain-splash.conf > /dev/null
-[Service]
-ExecStart=
-ExecStart=-/usr/bin/plymouth quit --retain-splash
-DROPEOF
+  # The app quits Plymouth once it has drawn: see pi/boot-screen.sh (step 14)
   echo "  Plymouth boot splash configured"
   BOOT_CHANGED=true
 fi
@@ -374,6 +368,11 @@ if [ -d /etc/cloud ] && grep -qE 'status: (done|error)' <<<"$CLOUD_STATUS"; then
   sudo touch /etc/cloud/cloud-init.disabled
   echo "cloud-init disabled for later boots"
 fi
+
+# ============================================
+# 14. Mello logo from power-on, screen sooner (same as pi/migrate.sh 025)
+# ============================================
+bash ~/mello/pi/boot-screen.sh "$MELLO_USER" ~/mello
 
 # ============================================
 # Done!

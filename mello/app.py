@@ -29,11 +29,12 @@ from .managers.wifi_keeper import WifiKeeper
 from .controllers import VolumeController, PlaybackController
 from .ui import Bitmaps, ImageCache, Renderer, RenderContext
 from .ui.slint_display import SlintDisplay
+from .ui import boot_logo
 from .app_parts.diagnostics import DiagnosticsMixin, HEALTH_REPORT_EVERY  # noqa: F401 (re-exported)
 from .app_parts.spotify_sync import SpotifySyncMixin
 from .app_parts.touch_input import TouchInputMixin
 from .app_parts.focus_playback import FocusPlaybackMixin
-from .utils import run_async, get_runtime_version_label, set_system_volume
+from .utils import run_async, get_runtime_version_label, set_system_volume, boot_time_note
 
 logger = logging.getLogger(__name__)
 
@@ -474,7 +475,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             logger.info('Running in MOCK MODE')
             self._startup_ready = True
         
-        logger.info('Entering main loop...')
+        logger.info(f'Entering main loop...{boot_time_note()}')
 
     def _shutdown(self):
         """Save progress and let go of everything (after the main loop ended)."""
@@ -512,6 +513,8 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
                 self._init_components()
                 display.attach(self.renderer, self.image_cache)
                 self._start_services()
+                # Our start screen has been up for a few seconds by now.
+                run_async(boot_logo.finish)
                 state['ready'] = True
                 state['last'] = time.monotonic()
                 return self.running

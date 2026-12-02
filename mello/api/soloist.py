@@ -17,9 +17,12 @@ import threading
 import time
 from typing import Callable, Optional
 
-import websocket
 
 from .play_orders import PlayOrders, one_round, playable
+from ..utils import LazyModule
+
+# Connected from a background thread, after the first frame (see LazyModule).
+websocket = LazyModule('websocket')
 
 logger = logging.getLogger(__name__)
 

@@ -41,6 +41,17 @@ ICON_FILES = {
     'logo': 'mello-logo.png',
 }
 
+# The loading bar under the logo while the speaker starts (boot screen and the
+# app's first frame), as the user sees it: centred, BOOT_BAR_GAP below the
+# 320 px logo.
+BOOT_BAR_WIDTH = 240
+BOOT_BAR_HEIGHT = 8
+BOOT_BAR_GAP = 48
+# Where the app's first frame shows it: full. Plymouth's own estimate (from
+# the previous boot) is at ~98% when the app takes over (screen captures on
+# the device at 78 and 84 s), so the bar never moves backwards.
+BOOT_BAR_HANDOVER = 1.0
+
 QR_SIZE = 210       # edge of the white square, including its margin
 QR_MARGIN = 16
 
@@ -57,6 +68,23 @@ def text_size(text: str, size: int) -> Tuple[int, int]:
     return int(round(font.getlength(text))), ascent + descent
 
 
+def boot_bar(fraction: float, track: bool = True, fill: bool = True) -> Image.Image:
+    """The loading bar, the right way up: a rounded track a little lighter
+    than the background, filled with the accent colour from the left."""
+    w, h, scale = BOOT_BAR_WIDTH, BOOT_BAR_HEIGHT, 4      # drawn 4x for smooth ends
+    big = Image.new('RGBA', (w * scale, h * scale), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(big)
+    radius = h * scale // 2
+    if track:
+        draw.rounded_rectangle((0, 0, w * scale - 1, h * scale - 1), radius=radius,
+                               fill=COLORS['bg_elevated'] + (255,))
+    filled = max(h, round(w * max(0.0, min(1.0, fraction))))
+    if fill and fraction > 0:
+        draw.rounded_rectangle((0, 0, filled * scale - 1, h * scale - 1), radius=radius,
+                               fill=COLORS['accent'] + (255,))
+    return big.resize((w, h), Image.LANCZOS)
+
+
 class Bitmaps:
     """Prepares the screen's pictures. A picture is named by a tuple:
 
@@ -66,6 +94,7 @@ class Bitmaps:
     ('logo', width)                 the Mello logo, scaled and turned
     ('qr', matrix)                  a code to scan on a white rounded square
     ('placeholder', size)           grey rounded square for a missing cover
+    ('bootbar', permille)           the loading bar of the start screen, turned
     """
 
     def __init__(self, icons_dir: Path):
@@ -112,6 +141,8 @@ class Bitmaps:
             height = int(image.height * width / image.width)
             # Turned a quarter to the right, like all text on the sideways panel.
             return image.resize((width, height), Image.LANCZOS).rotate(-90, expand=True)
+        if kind == 'bootbar':
+            return boot_bar(key[1] / 1000).rotate(-90, expand=True)
         if kind == 'qr':
             return _qr_image(key[1])
         if kind == 'placeholder':

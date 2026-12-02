@@ -1103,6 +1103,16 @@ _migrate_024() {
 }
 
 # ============================================
+# Migration 025: Mello logo from power-on, screen sooner
+# ============================================
+# See pi/boot-screen.sh: display drivers in the initramfs (screen on at ~3 s
+# instead of ~27 s), the app's start screen as boot logo, kept until the app
+# takes over, and no wait for the network before the app starts.
+_migrate_025() {
+  bash "${MELLO_HOME:-$HOME}/mello/pi/boot-screen.sh" "$MELLO_USER" "${MELLO_HOME:-$HOME}/mello"
+}
+
+# ============================================
 # Before any migration: is this speaker on Soloist?
 # ============================================
 # From the version that added pi/needs-soloist on, Spotify plays through
@@ -1186,7 +1196,8 @@ MIGRATIONS_OK=true
   run_migration "021" "Nightly update via a systemd timer instead of cron" &&
   run_migration "022" "Make the speaker PipeWire's default output" &&
   run_migration "023" "WiFi watchdog outside the app" &&
-  run_migration "024" "go-librespot is gone"
+  run_migration "024" "go-librespot is gone" &&
+  run_migration "025" "Mello logo from power-on, screen sooner"
 } || MIGRATIONS_OK=false
 
 CODE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
