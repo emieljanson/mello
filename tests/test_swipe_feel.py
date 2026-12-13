@@ -4,6 +4,8 @@ speed measured at release, and a glide that starts at the finger's speed.
 """
 from types import SimpleNamespace
 
+import pytest
+
 from mello.app_parts.touch_input import TouchInputMixin
 from mello.handlers.touch import TouchHandler
 from mello.managers.carousel import SmoothCarousel
@@ -56,6 +58,13 @@ class TestReleaseVelocity:
 
 
 class TestWhereASwipeLands:
+    @pytest.fixture(autouse=True)
+    def default_tuning(self, monkeypatch):
+        # The defaults, whatever MELLO_FLING_* says on this machine.
+        import mello.app_parts.touch_input as ti
+        monkeypatch.setattr(ti, 'SWIPE_FLING_VELOCITY', 3.5)
+        monkeypatch.setattr(ti, 'SWIPE_FLING_ITEMS', 1.0)
+
     def test_gentle_short_swipe_moves_one(self):
         # 150 px released at 0.5 px/ms used to spring back.
         assert land(5 - 150 / PITCH, 0.5) == 4
@@ -130,3 +139,27 @@ class TestGlide:
         c.set_target(6, velocity=3.0)
         c.set_target(7)
         assert c.velocity is None
+
+
+def test_tap_during_glide_stops_it():
+    c = SmoothCarousel()
+    c.max_index = 10
+    c.scroll_x = 5.4
+    c.set_target(6, velocity=5.0)
+    c.update(0.016)
+    # what _handle_touch_up does when the finger comes down and taps
+    c.scroll_x = 6.0
+    c.velocity = None
+    for _ in range(60):
+        c.update(0.016)
+        assert c.scroll_x <= 6.0
+
+
+def test_bad_fling_env_values_fall_back(monkeypatch):
+    from mello import config
+    monkeypatch.setenv('X_FLING', 'nan')
+    assert config._env_number('X_FLING', 1.0, 0.0, 5.0) == 1.0
+    monkeypatch.setenv('X_FLING', 'oops')
+    assert config._env_number('X_FLING', 1.0, 0.0, 5.0) == 1.0
+    monkeypatch.setenv('X_FLING', 'inf')
+    assert config._env_number('X_FLING', 1.0, 0.0, 5.0) == 5.0

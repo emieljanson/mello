@@ -241,6 +241,7 @@ class TouchInputMixin:
         
         action, velocity = self.touch.on_up(pos, touched_at)
         self.carousel.scroll_x = visual_position
+        self.carousel.velocity = None   # the finger took over from any glide
         
         x, y = pos
         

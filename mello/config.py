@@ -175,8 +175,16 @@ SWIPE_VELOCITY_WINDOW = 0.08  # Seconds before release over which swipe speed is
 SWIPE_MAX_VELOCITY = 10.0     # Cap on measured swipe speed (pixels/ms)
 # A swipe moves one cover. Only a release faster than this (pixels/ms) glides
 # further: SWIPE_FLING_ITEMS covers more for every pixel/ms above it.
-SWIPE_FLING_VELOCITY = float(os.environ.get('MELLO_FLING_VELOCITY', '3.5'))
-SWIPE_FLING_ITEMS = float(os.environ.get('MELLO_FLING_ITEMS', '1.0'))
+def _env_number(name: str, default: float, low: float, high: float) -> float:
+    try:
+        value = float(os.environ.get(name, default))
+    except ValueError:
+        return default
+    return min(high, max(low, value)) if value == value else default  # NaN -> default
+
+
+SWIPE_FLING_VELOCITY = _env_number('MELLO_FLING_VELOCITY', 3.5, 0.5, 10.0)
+SWIPE_FLING_ITEMS = _env_number('MELLO_FLING_ITEMS', 1.0, 0.0, 5.0)
 # A swipe that let go with almost no speed still moves on if dragged this far
 # (fraction of a cover); shorter, it springs back.
 SWIPE_COMMIT_DISTANCE = 0.25

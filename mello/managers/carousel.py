@@ -18,7 +18,8 @@ class SmoothCarousel:
     SNAP_THRESHOLD = 0.01      # When to finish animation
     # After a swipe the carousel glides on from the finger's speed and eases
     # into place like a critically damped spring (no overshoot). Higher =
-    # settles faster; at 14 a one-cover glide settles in about 0.3 s.
+    # settles faster; at 14 a glide over the last half cover settles
+    # in 0.3-0.45 s (faster the faster the finger was).
     SPRING_OMEGA = 14.0
     
     def __init__(self):
@@ -81,7 +82,7 @@ class SmoothCarousel:
         k = v + w * e
         e = (e + k * dt) * decay
         v = (v - w * k * dt) * decay
-        if abs(e) < self.SNAP_THRESHOLD / 2 and abs(v) < 0.05:
+        if abs(e) < self.SNAP_THRESHOLD and abs(v) < 0.3:   # under 5 px, nearly still
             self.scroll_x = target
             self.velocity = None
             self.settled = True
