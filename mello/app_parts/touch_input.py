@@ -9,7 +9,8 @@ from typing import Optional
 from ..config import (
     COVER_SIZE, COVER_SIZE_SMALL, COVER_SPACING,
     CAROUSEL_X, CAROUSEL_CENTER_Y, CONTROLS_X, BTN_SIZE, PLAY_BTN_SIZE, BTN_SPACING,
-    CAROUSEL_TOUCH_MARGIN, MAX_SWIPE_JUMP, VELOCITY_THRESHOLDS,
+    CAROUSEL_TOUCH_MARGIN, MAX_SWIPE_JUMP,
+    SWIPE_VELOCITY, SWIPE_FLING_VELOCITY, SWIPE_FLING_ITEMS, SWIPE_COMMIT_DISTANCE,
     ACTION_DEBOUNCE, SKIP_DEBOUNCE,
 )
 from ..models import CatalogItem
@@ -51,7 +52,7 @@ class TouchInputMixin:
                         self._menu_touch_start = event.pos
                 elif self.touch.dragging:
                     self.sleep_manager.reset_timer()
-                    self.touch.on_move(event.pos)
+                    self.touch.on_move(event.pos, event.touched_at)
 
                     # Cancel delete mode when user starts swiping
                     if self.touch.is_swiping and self.delete_mode_id:
@@ -240,21 +241,21 @@ class TouchInputMixin:
         
         action, velocity = self.touch.on_up(pos, touched_at)
         self.carousel.scroll_x = visual_position
+        self.carousel.velocity = None   # the finger took over from any glide
         
         x, y = pos
         
         if action in ('left', 'right'):
-            abs_vel = abs(velocity)
-            v_low, v_mid, v_high = VELOCITY_THRESHOLDS
-            velocity_bonus = 0 if abs_vel < v_low else (1 if abs_vel < v_mid else (2 if abs_vel < v_high else 3))
-            
-            base_target = round(visual_position)
-            target = base_target + velocity_bonus if velocity < 0 else base_target - velocity_bonus
-            
-            target = max(self.selected_index - MAX_SWIPE_JUMP, min(target, self.selected_index + MAX_SWIPE_JUMP))
-            target = max(0, min(target, len(self.display_items) - 1))
-            
+            target = self._swipe_target(visual_position, velocity)
+            logger.info(
+                f'Swipe: {action} | dragged={-drag_index_offset:+.2f} covers '
+                f'| release={velocity:+.2f}px/ms | {self.selected_index} -> {target}'
+            )
             self._snap_to(target)
+            # Glide on at the finger's speed instead of starting from scratch.
+            pitch = COVER_SIZE + COVER_SPACING
+            self.carousel.set_target(self.carousel.target_index,
+                                     velocity=-velocity * 1000 / pitch)
         elif action == 'tap':
             # Debounce tap actions
             now = time.time()
@@ -278,6 +279,38 @@ class TouchInputMixin:
                 self._toggle_play()
                 self.renderer.invalidate()
     
+    def _swipe_target(self, position: float, velocity: float) -> int:
+        """Which cover a swipe lands on.
+
+        position: where the carousel stood when the finger let go (in covers).
+        velocity: finger speed at release in px/ms (positive = towards the
+        previous cover).
+
+        A swipe moves exactly one cover however far or fast it was, unless
+        the finger was dragged past more covers or flicked hard: only a
+        release faster than SWIPE_FLING_VELOCITY glides further, more the
+        harder it is. A finger that flicked back the other way just lands
+        on the nearest cover.
+        """
+        start = self.selected_index
+        drag = position - start
+        step = -1 if velocity > 0 else 1                   # direction of the flick
+        if abs(velocity) < SWIPE_VELOCITY:
+            # Let go (nearly) standing still: dragged far enough moves on.
+            step = 1 if drag > 0 else -1
+            if abs(drag) < SWIPE_COMMIT_DISTANCE:
+                return max(0, min(round(position), len(self.display_items) - 1))
+        elif drag * step < 0:
+            # Flicked back against the drag: nearest cover.
+            return max(0, min(round(position), len(self.display_items) - 1))
+
+        glide = max(0.0, abs(velocity) - SWIPE_FLING_VELOCITY) * SWIPE_FLING_ITEMS
+        target = round(position + step * glide)
+        if (target - start) * step < 1:
+            target = start + step                           # always at least one
+        target = max(start - MAX_SWIPE_JUMP, min(target, start + MAX_SWIPE_JUMP))
+        return max(0, min(target, len(self.display_items) - 1))
+
     def _handle_button_tap(self, pos):
         """Handle direct tap on control buttons with debouncing.
         

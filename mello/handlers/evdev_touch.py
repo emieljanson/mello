@@ -225,7 +225,7 @@ class EvdevTouchHandler:
                         if touching:
                             pos = self._scale_coordinates(self._touch_x, self._touch_y)
                     if touching:
-                        self.post(InputEvent('move', pos))
+                        self.post(InputEvent('move', pos, time.time()))
         
         except Exception as e:
             if self._running:
