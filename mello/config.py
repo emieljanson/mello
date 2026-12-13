@@ -171,10 +171,18 @@ CONTEXT_SWITCH_WATCHDOG_TIMEOUT = 60.0  # Hard failsafe for stuck context-switch
 
 SWIPE_THRESHOLD = 50      # Minimum distance for swipe
 SWIPE_VELOCITY = 0.3      # Minimum velocity (pixels/ms)
+SWIPE_VELOCITY_WINDOW = 0.08  # Seconds before release over which swipe speed is measured
+SWIPE_MAX_VELOCITY = 10.0     # Cap on measured swipe speed (pixels/ms)
+# A swipe moves one cover. Only a release faster than this (pixels/ms) glides
+# further: SWIPE_FLING_ITEMS covers more for every pixel/ms above it.
+SWIPE_FLING_VELOCITY = float(os.environ.get('MELLO_FLING_VELOCITY', '3.5'))
+SWIPE_FLING_ITEMS = float(os.environ.get('MELLO_FLING_ITEMS', '1.0'))
+# A swipe that let go with almost no speed still moves on if dragged this far
+# (fraction of a cover); shorter, it springs back.
+SWIPE_COMMIT_DISTANCE = 0.25
 LONG_PRESS_TIME = 1.0     # Time for long press (seconds)
 CAROUSEL_TOUCH_MARGIN = 50  # Extra pixels beyond cover for touch zone
 MAX_SWIPE_JUMP = 5          # Max items to skip in one swipe
-VELOCITY_THRESHOLDS = (1.0, 2.0, 3.5)  # Velocity breakpoints for swipe bonus
 ACTION_DEBOUNCE = 0.3     # Seconds between button actions
 # Next/previous: every quick tap of a child counts (the engine adds them up
 # and plays where they end); this only stops one tap counting twice.
