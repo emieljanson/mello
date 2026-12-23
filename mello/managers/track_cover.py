@@ -9,6 +9,7 @@ The picture lives in memory only: a playlist can have hundreds of songs, and
 saving a cover for each would fill and wear the SD card.
 """
 import logging
+import threading
 import time
 from io import BytesIO
 from typing import NamedTuple, Optional
@@ -44,11 +45,16 @@ class TrackCoverManager:
         self._context_uri: Optional[str] = None
         self._wanted_url: Optional[str] = None
         self._retry_at = 0.0
-        # Written by the download thread, in one assignment.
         self._cover: Optional[TrackCover] = None
+        # A download may finish just as the song changes.
+        self._lock = threading.Lock()
 
     def update(self, now_playing: NowPlaying, pausing: bool = False) -> Optional[TrackCover]:
         """The cover to show now, or None for the playlist's own cover."""
+        with self._lock:
+            return self._update(now_playing, pausing)
+
+    def _update(self, now_playing: NowPlaying, pausing: bool) -> Optional[TrackCover]:
         context_uri = now_playing.context_uri
         if not context_uri or 'playlist' not in context_uri:
             return None
@@ -56,16 +62,19 @@ class TrackCoverManager:
             return None
 
         if context_uri != self._context_uri:
-            # Until the new playlist really plays, Spotify may still report
-            # the last song of the previous one.
+            # Its own cover stays, dimmed, until the new playlist really plays.
             if not now_playing.playing:
                 return None
             self._context_uri = context_uri
             self._wanted_url = None
             self._cover = None
 
-        # No cover known: a song that is still loading. Keep what is there.
         url = now_playing.track_cover
+        if not url and now_playing.playing and now_playing.track_uri:
+            # A song without a cover (a local file, for example).
+            self._wanted_url = None
+            self._cover = None
+            return None
         if url and url.startswith('http'):
             failed = self._retry_at and time.monotonic() >= self._retry_at
             if url != self._wanted_url or failed:
@@ -83,8 +92,9 @@ class TrackCoverManager:
 
     def _fetch(self, context_uri: str, url: str):
         """Download and prepare a cover (background thread)."""
-        if not self._is_wanted(context_uri, url):
-            return   # skipped on already
+        with self._lock:
+            if not self._is_wanted(context_uri, url):
+                return   # skipped on already
         started = time.monotonic()
         try:
             response = requests.get(url, timeout=5)
@@ -93,11 +103,14 @@ class TrackCoverManager:
             cover = TrackCover(context_uri, url, full, apply_dimming(full))
         except Exception as e:
             logger.warning(f'Track cover failed, showing the playlist cover: {e}')
-            if self._is_wanted(context_uri, url):
-                self._cover = None   # not the previous song's cover
-                self._retry_at = time.monotonic() + RETRY_AFTER
+            with self._lock:
+                if self._is_wanted(context_uri, url):
+                    self._cover = None   # not the previous song's cover
+                    self._retry_at = time.monotonic() + RETRY_AFTER
             return
-        if self._is_wanted(context_uri, url):
+        with self._lock:
+            if not self._is_wanted(context_uri, url):
+                return
             self._cover = cover
-            logger.info(f'Track cover ready in {(time.monotonic() - started) * 1000:.0f} ms')
-            self._on_ready()
+        logger.info(f'Track cover ready in {(time.monotonic() - started) * 1000:.0f} ms')
+        self._on_ready()

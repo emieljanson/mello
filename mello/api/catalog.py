@@ -49,9 +49,8 @@ def apply_dimming(img: Image.Image, alpha: int = 115) -> Image.Image:
 
 def turned_cover(img: Image.Image, size: int) -> Image.Image:
     """A cover at this size with rounded corners, turned 90° CW for the sideways panel."""
-    img = img.convert('RGBA').transpose(Image.Transpose.ROTATE_270)
-    img = img.resize((size, size), Image.Resampling.LANCZOS)
-    return apply_rounded_corners_pil(img, max(12, size // 25))
+    img = img.convert('RGBA').resize((size, size), Image.Resampling.LANCZOS)
+    return apply_rounded_corners_pil(img, max(12, size // 25)).transpose(Image.Transpose.ROTATE_270)
 
 
 class CatalogManager:

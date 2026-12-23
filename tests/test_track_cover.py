@@ -93,13 +93,22 @@ def test_albums_keep_their_own_cover(net):
 def test_another_playlist_never_shows_the_previous_ones_song(net):
     covers = TrackCoverManager()
     covers.update(song('http://1')); net.run()
+    covers.update(song('http://1b'))                      # still downloading at the switch
     other = 'spotify:playlist:b'
-    # Spotify may name the new playlist while still on the old song.
-    assert covers.update(song('http://1', context=other, playing=False)) is None
-    assert covers.update(song('http://1', context=other)) is None
-    covers.update(song('http://2', context=other)); net.run()
+    assert covers.update(song(None, context=other, playing=False)) is None
+    assert covers.update(song('http://2', context=other)) is None
+    net.run()
+    assert net.urls == ['http://1', 'http://2']           # the old one was dropped
     cover = covers.update(song('http://2', context=other))
     assert (cover.context_uri, cover.url) == (other, 'http://2')
+
+
+def test_a_song_without_a_cover_shows_the_playlist_cover(net):
+    covers = TrackCoverManager()
+    covers.update(song('http://1')); net.run()
+    assert covers.update(song(None)) is None
+    covers.update(song('http://1')); net.run()
+    assert covers.update(song('http://1')).url == 'http://1'
 
 
 def test_failed_download_shows_the_playlist_cover_and_is_retried(net, monkeypatch):
