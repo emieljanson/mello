@@ -54,6 +54,9 @@ class SlintDisplay:
         self.image_cache = None
         self._scene: Optional[Scene] = None
         self._covers_key: Optional[tuple] = None
+        self._covers = None                          # the Slint list of covers
+        self._own_covers: list = []                  # each item's own cover images
+        self._track_cover: Optional[tuple] = None    # (index, TrackCover) on screen
         self._cover_images: Dict[Tuple[str, int, bool], object] = {}
         self._pictures: Dict[tuple, object] = {}
         self._colors: Dict[tuple, object] = {}
@@ -167,6 +170,7 @@ class SlintDisplay:
         if frame is None:
             return
         self._set_covers(frame['items'])
+        self._set_track_cover(frame['track_cover'])
         for i, top in frame['tops'].items():
             if self._tops.row_data(i) != top:
                 self._tops.set_row_data(i, top)
@@ -265,10 +269,34 @@ class SlintDisplay:
         wanted = {(item.image or '', size, dim) for item in items
                   for size, dim in ((COVER_SIZE, False), (COVER_SIZE, True), (COVER_SIZE_SMALL, True))}
         self._cover_images = {k: v for k, v in self._cover_images.items() if k in wanted}
-        self.window.covers = self._slint.ListModel(covers)
+        self._own_covers = covers
+        self._track_cover = None
+        self._covers = self._slint.ListModel(covers)
+        self.window.covers = self._covers
         self._tops = self._slint.ListModel([0] * len(covers))
         self.window.tops = self._tops
         logger.info(f'Slint: {len(covers)} covers loaded')
+
+    def _set_track_cover(self, track_cover: Optional[tuple]):
+        """Put the current song's cover on the playing playlist, or take it off.
+
+        Only the big cover changes: swiped away, the (small) playlist cover is
+        the playlist's own, without anything to load during the swipe.
+        """
+        old = self._track_cover
+        if track_cover is old or (track_cover and old and track_cover[0] == old[0]
+                                  and track_cover[1] is old[1]):
+            return
+        self._track_cover = track_cover
+        if old and (track_cover is None or track_cover[0] != old[0]):
+            self._covers.set_row_data(old[0], self._own_covers[old[0]])
+        if track_cover:
+            index, cover = track_cover
+            self._covers.set_row_data(index, {
+                **self._own_covers[index],
+                'full': pil_to_image(cover.full),
+                'dim': pil_to_image(cover.dim),
+            })
 
     def _set_cover_button(self, button: Optional[str]):
         if button == self._button:

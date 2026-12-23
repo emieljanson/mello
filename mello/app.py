@@ -25,6 +25,7 @@ from .api.play_orders import PlayOrders
 from .handlers import TouchHandler, EvdevTouchHandler, InputEvent
 from .managers import SleepManager, SmoothCarousel, PlayTimer, PerformanceMonitor, AnimationTimer, AutoPauseManager, SetupMenu, Settings, UsageTracker, BluetoothManager
 from .managers.engine_setup import EngineSetup, PROMPT_BENEFITS, PROMPT_SCAN_HINT
+from .managers.track_cover import TrackCoverManager
 from .managers.wifi_keeper import WifiKeeper
 from .controllers import VolumeController, PlaybackController
 from .ui import Bitmaps, ImageCache, Renderer, RenderContext
@@ -220,6 +221,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         self._last_cover_collect_key: Optional[tuple] = None
         self._cover_collect_context: Optional[str] = None
         self._context_change_time: float = 0
+        self.track_covers = TrackCoverManager(on_ready=lambda: self.renderer.invalidate())
         
         # Button debouncing and feedback
         self._last_action_time = 0
@@ -833,6 +835,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             requested_focus_uri=self._requested_focus_uri,
             play_in_progress=self.playback.play_in_progress,
             toast_message=self._active_toast,
+            track_cover=self.track_covers.update(np, pausing=self.playback.play_state.pause_intent_active),
             menu_state=self.setup_menu.state,
             menu_known_networks=self.setup_menu.known_networks,
             menu_current_network=self.setup_menu.current_network,

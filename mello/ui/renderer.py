@@ -15,6 +15,7 @@ from typing import NamedTuple, Optional, List, Dict, Tuple
 from .bitmaps import Bitmaps, text_size, FONT_LARGE, FONT_MEDIUM, FONT_SMALL, QR_SIZE
 from .context import RenderContext
 from .geometry import Rect
+from ..managers.track_cover import TrackCover
 from ..models import CatalogItem, MenuState, NowPlaying
 from ..config import (
     SCREEN_WIDTH, SCREEN_HEIGHT, COLORS,
@@ -234,7 +235,7 @@ class Renderer:
         else:
             effective_scroll = ctx.scroll_x
         self._describe_carousel(ctx.items, effective_scroll, ctx.now_playing, ctx.delete_mode_id,
-                                ctx.is_loading, ctx.toast_message)
+                                ctx.is_loading, ctx.toast_message, ctx.track_cover)
 
     # ------------------------------------------------------------------
     # Main screen
@@ -293,7 +294,8 @@ class Renderer:
                DEFAULT_VOLUME_LEVELS[ctx.volume_index]['icon'])
 
     def _describe_carousel(self, items: List[CatalogItem], scroll_x: float, now_playing: NowPlaying,
-                           delete_mode_id: Optional[str], loading: bool, toast: Optional[str]):
+                           delete_mode_id: Optional[str], loading: bool, toast: Optional[str],
+                           track_cover: Optional[TrackCover] = None):
         """Where each cover is, for Slint to draw."""
         max_index = max(0, len(items) - 1)
         scroll_x = max(0, min(scroll_x, max_index))
@@ -323,6 +325,12 @@ class Renderer:
             size = COVER_SIZE if i == center_i else COVER_SIZE_SMALL
             tops[i] = int(CAROUSEL_CENTER_Y + (i - scroll_x) * (COVER_SIZE + COVER_SPACING) - size // 2)
 
+        # A playing playlist shows its current song's cover, when big.
+        track_index = None
+        if track_cover is not None:
+            track_index = next((i for i, item in enumerate(items)
+                                if item.uri == track_cover.context_uri), None)
+
         self.carousel_frame = {
             'items': items,
             'first': start_i,
@@ -333,6 +341,7 @@ class Renderer:
             'progress_fill': fill,
             'button': button,
             'toast': toast or '',
+            'track_cover': (track_index, track_cover) if track_index is not None else None,
         }
 
     @staticmethod
