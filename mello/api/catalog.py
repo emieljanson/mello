@@ -47,6 +47,12 @@ def apply_dimming(img: Image.Image, alpha: int = 115) -> Image.Image:
     return Image.alpha_composite(img, overlay)
 
 
+def turned_cover(img: Image.Image, size: int) -> Image.Image:
+    """A cover at this size with rounded corners, turned 90° CW for the sideways panel."""
+    img = img.convert('RGBA').resize((size, size), Image.Resampling.LANCZOS)
+    return apply_rounded_corners_pil(img, max(12, size // 25)).transpose(Image.Transpose.ROTATE_270)
+
+
 class CatalogManager:
     """
     Unified catalog manager for albums and playlists.
@@ -370,9 +376,6 @@ class CatalogManager:
         if hash_short in self.image_hashes:
             return self.image_hashes[hash_short]
         
-        # Rotate 90° CW for portrait display mode (done once at save time)
-        img = img.transpose(Image.Transpose.ROTATE_270)
-        
         prefix = 'temp_' if temp else ''
         base_name = f'{prefix}{hash_short}'
         
@@ -383,12 +386,7 @@ class CatalogManager:
         ]
         
         for size, suffix in sizes:
-            # Resize to target size
-            resized = img.resize((size, size), Image.Resampling.LANCZOS)
-            
-            # Apply rounded corners
-            radius = max(12, size // 25)
-            processed = apply_rounded_corners_pil(resized, radius)
+            processed = turned_cover(img, size)
             
             # Save normal version
             filename = f'{base_name}{suffix}.png'

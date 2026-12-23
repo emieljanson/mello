@@ -6,6 +6,7 @@ from typing import Optional, List
 
 from ..models import CatalogItem, MenuState, NowPlaying
 from ..managers.bluetooth import BluetoothDevice
+from ..managers.track_cover import TrackCover
 
 
 @dataclass
@@ -27,6 +28,7 @@ class RenderContext:
     requested_focus_uri: Optional[str] = None
     play_in_progress: bool = False
     toast_message: Optional[str] = None
+    track_cover: Optional[TrackCover] = None   # the playing playlist's current song
     menu_state: MenuState = MenuState.CLOSED
     menu_known_networks: List[str] = field(default_factory=list)
     menu_current_network: Optional[str] = None
