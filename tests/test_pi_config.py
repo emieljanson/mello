@@ -1,6 +1,7 @@
 """
 Static checks for Pi deployment files.
 """
+import os
 import subprocess
 import textwrap
 from pathlib import Path
@@ -1101,3 +1102,21 @@ def test_boot_bar_sits_where_the_apps_first_frame_has_it():
     x, y = make_splash.bar_position()
     assert x == (1280 - BOOT_BAR_WIDTH) // 2
     assert 410 < y < 720 // 2 + 120
+
+
+def test_setup_writes_the_engine_setting_into_the_code_folder(tmp_path):
+    # install.sh runs ./setup.sh from pi/, and the audio driver step before
+    # this one ends in `cd ~/mello`: the setting then landed in ~/.env, and a
+    # new speaker was held back from updates.
+    setup = (ROOT / 'pi/setup.sh').read_text()
+    before_packages = setup[:setup.index('echo "Mello Setup Starting..."')]
+    engine_step = setup[setup.index('# 4-5. Spotify'):setup.index('# 6. Install WiFi Connect')]
+    pi = tmp_path / 'mello' / 'pi'
+    pi.mkdir(parents=True)
+    (pi / 'setup.sh').write_text(f'{before_packages}\ncd ~/mello\n{engine_step}')
+
+    subprocess.run(['bash', './setup.sh'], cwd=pi, check=True,
+                   env={**os.environ, 'HOME': str(tmp_path), 'USER': 'mello'})
+
+    assert (tmp_path / 'mello' / '.env').read_text() == 'MELLO_SPOTIFY_ENGINE=soloist\n'
+    assert not (tmp_path / '.env').exists()

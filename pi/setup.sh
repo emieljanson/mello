@@ -16,6 +16,9 @@ done
 MELLO_USER="$USER"
 MELLO_HOME="$HOME"
 MELLO_UID="$(id -u)"
+# Resolved before anything changes directory: install.sh starts this script as
+# ./setup.sh, and a relative path points elsewhere after the first cd.
+CODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Render a .service.template file and install it to systemd
 install_service() {
@@ -157,7 +160,7 @@ fi
 # it is downloaded and started only once that key is entered on the speaker's
 # home screen (pi/soloist/soloist-setup.sh). Until then Mello asks for it.
 # The update gate (pi/update-target.sh) reads this setting.
-ENV_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.env"
+ENV_FILE="$CODE_DIR/.env"
 touch "$ENV_FILE"
 if grep -qE '^MELLO_SPOTIFY_ENGINE=' "$ENV_FILE"; then
   sed -i 's|^MELLO_SPOTIFY_ENGINE=.*|MELLO_SPOTIFY_ENGINE=soloist|' "$ENV_FILE"
