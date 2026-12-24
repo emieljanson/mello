@@ -1120,3 +1120,68 @@ def test_setup_writes_the_engine_setting_into_the_code_folder(tmp_path):
 
     assert (tmp_path / 'mello' / '.env').read_text() == 'MELLO_SPOTIFY_ENGINE=soloist\n'
     assert not (tmp_path / '.env').exists()
+
+
+MIXER_STATE = """state.wm8960soundcard {
+	control.41 {
+		iface MIXER
+		name 'ALC Function'
+		value Stereo
+	}
+	control.42 {
+		iface MIXER
+		name 'DAC Mono Mix'
+		value Stereo
+		comment {
+			item.0 Stereo
+			item.1 Mono
+		}
+	}
+	control.43 {
+		iface MIXER
+		name 'Other'
+		value Stereo
+	}
+}
+"""
+
+
+def _run_mono_speaker(tmp_path, state):
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / 'sudo').write_text('#!/bin/sh\nexec "$@"\n')
+    (bin_dir / 'amixer').write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/amixer"\nexit 1\n')
+    for tool in bin_dir.iterdir():
+        tool.chmod(0o755)
+    return subprocess.run(['bash', str(ROOT / 'pi/mono-speaker.sh')], capture_output=True, text=True,
+                          env={**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}',
+                               'MELLO_WM8960_STATE': str(state)})
+
+
+def test_mono_speaker_changes_only_the_mono_mix_and_survives_a_second_run(tmp_path):
+    state = tmp_path / 'wm8960_asound.state'
+    state.write_text(MIXER_STATE)
+    expected = MIXER_STATE.replace("'DAC Mono Mix'\n\t\tvalue Stereo", "'DAC Mono Mix'\n\t\tvalue Mono")
+
+    for _ in range(2):
+        result = _run_mono_speaker(tmp_path, state)   # no sound card yet: amixer fails
+        assert result.returncode == 0, result.stderr
+        assert state.read_text() == expected
+    assert 'DAC Mono Mix' in (tmp_path / 'amixer').read_text()
+
+
+def test_mono_speaker_leaves_speakers_without_the_setting_alone(tmp_path):
+    # A failing migration would make every nightly update report an error.
+    assert _run_mono_speaker(tmp_path, tmp_path / 'missing').returncode == 0
+
+    other = tmp_path / 'other.state'
+    other.write_text("name 'Something else'\nvalue Stereo\n")
+    assert _run_mono_speaker(tmp_path, other).returncode == 0
+    assert other.read_text() == "name 'Something else'\nvalue Stereo\n"
+
+
+def test_mono_speaker_runs_on_new_and_existing_speakers():
+    assert 'pi/mono-speaker.sh' in (ROOT / 'pi/setup.sh').read_text()
+    migrate = (ROOT / 'pi/migrate.sh').read_text()
+    assert 'run_migration "026"' in migrate
+    assert 'pi/mono-speaker.sh' in migrate.split('_migrate_026() {', 1)[1].split('\n}', 1)[0]
