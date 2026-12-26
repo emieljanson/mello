@@ -215,6 +215,8 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         # positive play intent (play tap or context switch).
         self._manual_pause_lock: bool = False
         self._manual_pause_context_uri: Optional[str] = None
+        # Next/previous taps made while an album starts: (album uri, skips).
+        self._waiting_skips: Optional[tuple] = None
         self._context_switch_stall_since: float = 0.0
         self._last_context_watchdog_log: float = 0.0
         
@@ -693,6 +695,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
                     self._clear_manual_pause_lock('active_context_changed')
 
         self._update_focus_playback(focused_item)
+        self._send_waiting_skips(focused_item)
         
         # Check long press for delete mode
         if self.touch.check_long_press():

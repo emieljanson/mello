@@ -119,10 +119,8 @@ class PlaybackController:
 
     def play_item(self, uri: str, from_beginning: bool = False, epoch: int = 0):
         """Queue a play request (non-blocking). Only the latest request runs."""
-        self._clear_pause_override('new_play_intent')
         # Clear stale pause-intent so loading spinner can show for new play.
-        if self.play_state.pending_action == 'pause':
-            self.play_state.pending_action = None
+        self._drop_pause_intent('new_play_intent')
 
         with self._play_lock:
             if self._play_in_progress:
@@ -137,6 +135,16 @@ class PlaybackController:
             generation = self._play_generation
 
         run_async(self._execute_play, uri, from_beginning, epoch, generation)
+
+    def clear_pause_intent(self, reason: str):
+        """Next/previous was used: play is wanted again, also right after a pause."""
+        self._drop_pause_intent(reason)
+        self._on_resume()
+
+    def _drop_pause_intent(self, reason: str):
+        self._clear_pause_override(reason)
+        if self.play_state.pending_action == 'pause':
+            self.play_state.pending_action = None
 
     def stop_all(self):
         """Invalidate any running or pending play requests.

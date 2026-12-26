@@ -94,6 +94,7 @@ def _make_mello(items: list[CatalogItem], now_playing: NowPlaying) -> Mello:
     app._user_driving = False
     app._manual_pause_lock = False
     app._manual_pause_context_uri = None
+    app._waiting_skips = None
     app._context_switch_stall_since = 0.0
     app._last_context_watchdog_log = 0.0
     app._repeat_context_uri = None

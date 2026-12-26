@@ -166,3 +166,77 @@ def test_title_of_a_loading_song():
     assert title(track_uri='new', track_name='New episode') == ('New episode', '')
     assert title(track_uri='new') == ('Het Klokhuis', '')      # name not known yet
     assert title() == ('Old episode', '')                      # which one is not known
+
+
+def _skips(app, monkeypatch):
+    """Next/previous reach the player at once, and are written down."""
+    import mello.app_parts.focus_playback as module
+    monkeypatch.setattr(module, 'run_async', lambda fn, *args: fn(*args))
+    sent = []
+    app.api.next = lambda: sent.append('next') or True
+    app.api.prev = lambda: sent.append('prev') or True
+    app.api.resume = lambda: sent.append('resume') or True
+    app.catalog_manager.items[0].uri = 'spotify:album:a'
+    return sent
+
+
+def test_next_after_pause_is_heard(playback_app, monkeypatch):
+    """The next song played, but the speaker stayed muted until two more taps."""
+    app = playback_app
+    sent = _skips(app, monkeypatch)
+    _report_status(app, _status('spotify:track:1'))
+    app._toggle_play()
+    _report_status(app, _status('spotify:track:1', paused=True))
+    app.api.next = lambda: _report_status(app, _status('spotify:track:2')) or sent.append('next') or True
+    app._skip_track(app.api.next)
+    assert sent == ['next']
+    assert not app._manual_pause_lock and not app.playback.pause_intent_active
+    app.volume.unmute.reset_mock()
+    app._sync_to_playing()
+    app.volume.unmute.assert_called()
+
+
+def test_previous_after_pause_plays_when_it_only_goes_back_to_the_start(playback_app, monkeypatch):
+    app = playback_app
+    sent = _skips(app, monkeypatch)
+    _report_status(app, _status('spotify:track:1', paused=True))
+    app._skip_track(app.api.prev)
+    assert sent == ['prev', 'resume']
+
+
+def test_next_while_the_album_starts_is_not_lost(playback_app, monkeypatch):
+    app = playback_app
+    sent = _skips(app, monkeypatch)
+    item = app.catalog_manager.items[0]
+    app.playback._playing_uri = item.uri                # the start is on its way
+    app._skip_track(app.api.next)
+    app._skip_track(app.api.next)
+    _report_status(app, _status('spotify:track:1', buffering=True))
+    app._send_waiting_skips(item)
+    assert sent == []
+    app.playback._playing_uri = None
+    _report_status(app, _status('spotify:track:1'))
+    app._send_waiting_skips(item)
+    app._send_waiting_skips(item)
+    assert sent == ['next', 'next']
+
+
+def test_next_while_starting_is_dropped_after_a_swipe(playback_app, monkeypatch):
+    app = playback_app
+    sent = _skips(app, monkeypatch)
+    app.playback._playing_uri = app.catalog_manager.items[0].uri
+    app._skip_track(app.api.next)
+    app._send_waiting_skips(app.catalog_manager.items[1])
+    assert app._waiting_skips is None and sent == []
+
+
+def test_next_after_pausing_an_album_that_was_still_starting_starts_it(playback_app, monkeypatch):
+    app = playback_app
+    sent = _skips(app, monkeypatch)
+    app._manual_pause_lock = True
+    _report_status(app, {'stopped': False, 'paused': True, 'context_uri': None, 'track': None})
+    app._skip_track(app.api.next)
+    assert app.api.plays == ['spotify:album:a'] and sent == []
+    _report_status(app, _status('spotify:track:1'))
+    app._send_waiting_skips(app.catalog_manager.items[0])
+    assert sent == ['next']
