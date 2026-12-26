@@ -211,6 +211,8 @@ class SoloistAPI:
         # stopped on is not where anybody was listening, so it is reported as
         # "paused on nothing" until the next play().
         self._abandoned_uri: Optional[str] = None
+        # The queue as last read: the current track and what follows it.
+        self._seen_queue: list = []
         # Bumped by abort_play(); a running play() notices and stops skipping.
         self._play_epoch = 0
         self._socket_open = False
@@ -1223,8 +1225,15 @@ class SoloistAPI:
             if self._play_context(context, None, True, epoch, learn=False) is not True:
                 return
             order, complete = self._learn_now(context)
+            seen = self._seen_queue
+            follows = seen[seen.index(last) + 1] if last in seen[:-1] else None
             if last in order and order.index(last) + 1 < len(order):
                 index = order.index(last) + 1
+            elif follows in order:
+                index = order.index(follows)   # a show goes round to its first episode
+            else:
+                index = None
+            if index is not None:
                 self._play_direct(context, order, index, False, epoch, complete and _never_changes(context))
             else:
                 # Not in sight from where Spotify started: the old way.
@@ -1232,8 +1241,8 @@ class SoloistAPI:
                 if (self.play(context, skip_to_uri=last, paused=False, native=True) is True
                         and self._item_uri() == last):
                     self._transport('skip_next')
-                # Not there either (a show that Spotify starts past it): what
-                # plays now is what follows. Skipping would miss that one.
+                # Not there either (an episode Spotify no longer lists in its
+                # show): go on where Spotify starts, without missing that one.
 
         threading.Thread(target=go_on, daemon=True, name='beyond-known').start()
 
@@ -1338,6 +1347,7 @@ class SoloistAPI:
             entry = self.play_orders.entry(uri)
             return (entry[0], entry[1]) if entry else ([], False)
         uris = [u for u, _ in upcoming]
+        self._seen_queue = [current] + uris
         order, complete = one_round(current, uris)
         complete = complete and _never_changes(uri)
         names = {u: n for u, n in upcoming if n}

@@ -301,3 +301,37 @@ def test_next_at_the_last_known_episode_moves_on_one_not_two():
     assert wait_until(lambda: daemon.plays[-1] == SHOW and daemon.item == EPISODES[3])
     time.sleep(module._STEP_SETTLE_S + 0.3)
     assert daemon.item == EPISODES[3]
+
+
+def test_an_episode_the_show_no_longer_lists_is_followed_by_one_not_two(monkeypatch):
+    """Het Klokhuis, 26 December: Spotify started at #4, Mello skipped on to #5."""
+    from test_direct_play import EPISODES, SHOW, wait_until
+    gone = 'spotify:episode:gone'
+    api, daemon, store = setup(show_starts_at=3)
+    api._play_direct(SHOW, [gone], 0, False, api._play_epoch, False)
+    api.next()
+    assert wait_until(lambda: daemon.item == EPISODES[3])
+    time.sleep(0.4)
+    assert daemon.item == EPISODES[3]
+    assert 'skip_next' not in [m['command'] for m in api.sent]
+
+
+def test_a_show_goes_round_after_its_last_episode():
+    from test_direct_play import EPISODES, SHOW, wait_until
+    api, daemon, store = setup(contexts={SHOW: EPISODES * 3})
+    store.put(SHOW, EPISODES, complete=False)
+    api._play_direct(SHOW, EPISODES, 5, False, api._play_epoch, False)
+    api.next()
+    assert wait_until(lambda: daemon.plays[-1] == EPISODES[0])
+
+
+def test_the_wifi_is_needed_while_a_song_is_picked_or_loads(playback_app):
+    app = playback_app
+    app._last_touch_at = float('-inf')
+    _report_status(app, _status('spotify:track:1'))
+    assert not app._is_picking_or_loading()
+    _report_status(app, _status('spotify:track:2', buffering=True))
+    assert app._is_picking_or_loading()
+    _report_status(app, _status('spotify:track:2'))
+    app._last_touch_at = time.monotonic()
+    assert app._is_picking_or_loading()

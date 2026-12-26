@@ -231,6 +231,29 @@ class TestAutoReconnectStrategy:
         # Should have tried connect more than once (light + reliable_connect attempts)
         assert call_count['connect'] >= 2
 
+    def test_waits_while_a_song_loads_but_not_forever(self, bt, settings):
+        """Looking for a headphone that is off made covers take 6 s instead of 0.4 s."""
+        loading = [True]
+        bt._is_loading = lambda: loading[0]
+        bt._get_device_info = lambda mac: 'Connected: no'
+        bt._bt_connect = MagicMock(return_value=False)
+        paired = [BluetoothDevice(
+            mac='AA:BB:CC:DD:EE:FF', name='Headphones',
+            paired=True, connected=False, is_audio=True,
+        )]
+
+        bt._try_auto_reconnect(paired)
+        bt._bt_connect.assert_not_called()
+        loading[0] = False
+        bt._try_auto_reconnect(paired)
+        bt._bt_connect.assert_called_once()
+
+        loading[0] = True
+        bt._reconnect_cooldown = 0
+        for _ in range(13):
+            bt._try_auto_reconnect(paired)
+        assert bt._bt_connect.call_count == 2
+
     @patch('mello.managers.bluetooth.subprocess.run')
     def test_cooldown_prevents_reconnect(self, mock_run, bt, settings):
         """When cooldown is active, should not attempt any connection."""

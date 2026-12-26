@@ -172,6 +172,19 @@ def test_parts_of_a_long_album_are_joined():
     assert store.get(ALBUM) == t
 
 
+def test_a_show_that_goes_round_is_saved_once(tmp_path):
+    """29 episodes of Het Klokhuis were saved as 401, a round more each time."""
+    path = tmp_path / 'play_orders.json'
+    e = EPISODES
+    path.write_text(json.dumps({SHOW: {'items': e * 5, 'complete': False, 'learned_at': 1}}))
+    store = PlayOrders(path)
+    assert store.get(SHOW) == e
+    store.put(SHOW, e[3:] + e[:3] + e, complete=False)
+    assert sorted(store.get(SHOW)) == sorted(e) and len(store.get(SHOW)) == len(e)
+    store.put(PLAYLIST, [TRACKS[0], TRACKS[1], TRACKS[0]])
+    assert store.get(PLAYLIST) == [TRACKS[0], TRACKS[1], TRACKS[0]]   # a song may be in there twice
+
+
 def test_orders_and_names_survive_a_restart_and_do_not_expire(tmp_path):
     now = [1000.0]
     path = tmp_path / 'play_orders.json'

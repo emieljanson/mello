@@ -55,6 +55,8 @@ class PlayOrders:
                 for entry in self._orders.values():
                     # Orders saved before placeholders were filtered out.
                     entry['items'] = [u for u in entry['items'] if playable(u)]
+                for context, entry in self._orders.items():
+                    entry['items'] = _once_each(context, entry['items'])
         except (OSError, ValueError) as e:
             logger.warning(f'Play orders unreadable, starting empty: {e}')
 
@@ -97,6 +99,7 @@ class PlayOrders:
             old = self._orders.get(context_uri)
             if not complete and old and not old.get('complete'):
                 items = _join(old['items'], list(items))
+            items = _once_each(context_uri, items)
             kept_names = dict((old or {}).get('names') or {})
             kept_names.update(names or {})
             kept_names = {k: v for k, v in kept_names.items() if k in set(items)}
@@ -135,6 +138,15 @@ def one_round(current: str, upcoming: List[str]) -> Tuple[List[str], bool]:
     if current in upcoming:
         return [current] + upcoming[:upcoming.index(current)], True
     return [current] + list(upcoming), False
+
+
+def _once_each(context_uri: str, items: List[str]) -> List[str]:
+    """A show's queue runs round and round; each episode counts once.
+
+    Without this the saved order of a show grew by a whole round at every
+    reading (seen: 29 episodes saved as 401). Playlists may hold a song twice.
+    """
+    return list(dict.fromkeys(items)) if context_uri.startswith('spotify:show:') else list(items)
 
 
 def _join(old: List[str], new: List[str]) -> List[str]:

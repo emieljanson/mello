@@ -15,7 +15,7 @@ from .config import (
     SOLOIST_HOME, SOLOIST_DATA_DIR, ENGINE_SETUP_PORT,
     CATALOG_PATH, PROGRESS_PATH, IMAGES_DIR, ICONS_DIR, DATA_DIR,
     MOCK_MODE,
-    BUTTON_PRESS_DURATION, MENU_HOLD_TIME, BUFFERING_SPINNER_DELAY,
+    BUTTON_PRESS_DURATION, MENU_HOLD_TIME, BUFFERING_SPINNER_DELAY, WIFI_NEEDED_AFTER_TOUCH,
     POSTHOG_API_KEY, POSTHOG_HOST, ANALYTICS_DISTINCT_ID,
     ANALYTICS_INCLUDE_CONTENT, ANALYTICS_USE_MACHINE_ID,
 )
@@ -231,6 +231,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         
         # Button debouncing and feedback
         self._last_action_time = 0
+        self._last_touch_at: float = float('-inf')
         self._pressed_button: Optional[str] = None
         self._pressed_time = 0
         
@@ -264,6 +265,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             on_toast=self._show_toast,
             on_invalidate=lambda: self.renderer.invalidate(),
             on_audio_changed=self._on_bt_audio_changed,
+            is_loading=self._is_picking_or_loading,
         )
         self._bt_audio_active: bool = False
 
@@ -360,6 +362,11 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             self._spotify_inactive.set()
             self._now_playing = NowPlaying()
         self._poll_wake_event.set()
+
+    def _is_picking_or_loading(self) -> bool:
+        """True while the wifi is needed: just touched, or a song is loading."""
+        return (time.monotonic() - self._last_touch_at < WIFI_NEEDED_AFTER_TOUCH
+                or self.playback.play_in_progress or self.now_playing.buffering)
 
     def _apply_spotify_inactive(self):
         if not self._spotify_inactive.is_set():
