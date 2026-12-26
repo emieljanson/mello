@@ -15,7 +15,7 @@ from .config import (
     SOLOIST_HOME, SOLOIST_DATA_DIR, ENGINE_SETUP_PORT,
     CATALOG_PATH, PROGRESS_PATH, IMAGES_DIR, ICONS_DIR, DATA_DIR,
     MOCK_MODE,
-    BUTTON_PRESS_DURATION, MENU_HOLD_TIME,
+    BUTTON_PRESS_DURATION, MENU_HOLD_TIME, BUFFERING_SPINNER_DELAY,
     POSTHOG_API_KEY, POSTHOG_HOST, ANALYTICS_DISTINCT_ID,
     ANALYTICS_INCLUDE_CONTENT, ANALYTICS_USE_MACHINE_ID,
 )
@@ -52,6 +52,8 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
     _last_sync_situation: Optional[tuple] = None
     _last_sync_outcome: Optional[str] = None
     _loader_mismatch_logged = False
+    # Since when the focused album's song is loading (0: it is not).
+    _buffering_since = 0.0
     # Headphone seen connected last frame and since when, for analytics.
     _bt_seen: Optional[str] = None
     _bt_seen_since = 0.0
@@ -213,6 +215,8 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         # positive play intent (play tap or context switch).
         self._manual_pause_lock: bool = False
         self._manual_pause_context_uri: Optional[str] = None
+        # Next/previous taps made while an album starts: (album uri, skips).
+        self._waiting_skips: Optional[tuple] = None
         self._context_switch_stall_since: float = 0.0
         self._last_context_watchdog_log: float = 0.0
         
@@ -362,6 +366,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         self._user_driving = False
         self.playback.stop_all()
         self._clear_manual_pause_lock('spotify_inactive')
+        self._waiting_skips = None
         self._spotify_inactive.clear()
         logger.info('SPOTIFY inactive | cancelled pending local playback')
     
@@ -691,6 +696,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
                     self._clear_manual_pause_lock('active_context_changed')
 
         self._update_focus_playback(focused_item)
+        self._send_waiting_skips(focused_item)
         
         # Check long press for delete mode
         if self.touch.check_long_press():
@@ -810,6 +816,16 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             and (time.time() - self._last_play_commit_at) < 1.25
         )
 
+        # A song that loads (after next) is not paused: keep showing pause, and
+        # the loading dots when it takes a while.
+        buffering = bool(focused_item and self.playback.is_item_buffering(focused_item, np)
+                         and not self.playback.pause_intent_active)
+        if not buffering:
+            self._buffering_since = 0.0
+        elif not self._buffering_since:
+            self._buffering_since = time.monotonic()
+        slow_song = buffering and time.monotonic() - self._buffering_since > BUFFERING_SPINNER_DELAY
+
         # Snapshot BT state once to avoid race with monitor thread
         bt_dev = self.bluetooth.connected_device
 
@@ -829,8 +845,9 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             delete_mode_id=self.delete_mode_id,
             pressed_button=self._pressed_button,
             # Hide loader as soon as focused context audio is already playing.
-            is_loading=self.playback.play_state.is_loading and not (focused_context_playing or recent_focus_commit),
-            is_playing=self.playback.play_state.display_playing(np.playing),
+            is_loading=slow_song or (self.playback.play_state.is_loading
+                                     and not (focused_context_playing or recent_focus_commit)),
+            is_playing=self.playback.play_state.display_playing(np.playing or buffering),
             pending_focus_uri=self._pending_focus_uri,
             requested_focus_uri=self._requested_focus_uri,
             play_in_progress=self.playback.play_in_progress,
