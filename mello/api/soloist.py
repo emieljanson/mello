@@ -1254,7 +1254,8 @@ class SoloistAPI:
                 self._end_positioning()
                 if (self.play(context, skip_to_uri=last, paused=False, native=True) is True
                         and self._item_uri() == last):
-                    if self._upcoming():
+                    upcoming = self._upcoming()
+                    if upcoming or upcoming is None:   # None: could not be read
                         self._transport('skip_next')
                     elif order:
                         # Past the end Spotify picks something of its own
