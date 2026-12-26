@@ -90,14 +90,18 @@ class PlayOrders:
             return ((self._orders.get(context_uri) or {}).get('names') or {}).get(track_uri)
 
     def put(self, context_uri: str, items: List[str], complete: bool = True,
-            names: Optional[dict] = None):
-        """Remember an order; a partial one is joined to what is known."""
+            names: Optional[dict] = None, whole_round: bool = False):
+        """Remember an order; a partial one is joined to what is known.
+
+        whole_round: all of it as it is today (a show that went round), which
+        replaces what was known but may still get new episodes.
+        """
         items = [u for u in items if playable(u)]
         if not items:
             return
         with self._lock:
             old = self._orders.get(context_uri)
-            if not complete and old and not old.get('complete'):
+            if not complete and not whole_round and old and not old.get('complete'):
                 items = _join(old['items'], list(items))
             items = _once_each(context_uri, items)
             kept_names = dict((old or {}).get('names') or {})
@@ -138,6 +142,21 @@ def one_round(current: str, upcoming: List[str]) -> Tuple[List[str], bool]:
     if current in upcoming:
         return [current] + upcoming[:upcoming.index(current)], True
     return [current] + list(upcoming), False
+
+
+def show_round(current: str, upcoming: List[str]) -> Optional[List[str]]:
+    """All episodes of a show in order, or None when the queue does not go round.
+
+    An episode that plays but does not come round again is no longer listed in
+    its show, and has no place in the order.
+    """
+    once = list(dict.fromkeys(upcoming))
+    if len(once) == len(upcoming) and current not in once:
+        return None
+    if current in once:
+        start = once.index(current)
+        return once[start:] + once[:start]
+    return once
 
 
 def _once_each(context_uri: str, items: List[str]) -> List[str]:

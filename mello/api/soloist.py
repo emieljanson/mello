@@ -18,7 +18,7 @@ import time
 from typing import Callable, Optional
 
 
-from .play_orders import PlayOrders, one_round, playable
+from .play_orders import PlayOrders, one_round, playable, show_round
 from ..utils import LazyModule
 
 # Connected from a background thread, after the first frame (see LazyModule).
@@ -1224,10 +1224,10 @@ class SoloistAPI:
                 return
             order, complete, seen = self._learn_now(context)
             follows = seen[seen.index(last) + 1] if last in seen[:-1] else None
-            if last in order and order.index(last) + 1 < len(order):
+            if follows in order:
+                index = order.index(follows)   # what Spotify itself plays next
+            elif last in order and order.index(last) + 1 < len(order):
                 index = order.index(last) + 1
-            elif follows in order:
-                index = order.index(follows)   # a show goes round to its first episode
             else:
                 index = None
             if index is not None:
@@ -1350,11 +1350,14 @@ class SoloistAPI:
         seen = [current] + uris
         order, complete = one_round(current, uris)
         complete = complete and _never_changes(uri)
+        whole_show = show_round(current, uris) if _is_show(uri) else None
+        if whole_show:
+            order = whole_show
         names = {u: n for u, n in upcoming if n}
         with self._state_lock:
             if self._item:
                 names.setdefault(current, _name(self._item))
-        self.play_orders.put(uri, order, complete, names)
+        self.play_orders.put(uri, order, complete, names, whole_round=bool(whole_show))
         entry = self.play_orders.entry(uri)
         return (entry[0], entry[1], seen) if entry else (order, complete, seen)
 

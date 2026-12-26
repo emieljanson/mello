@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import pytest
 
 from mello.api import soloist as soloist_module
-from mello.api.play_orders import PlayOrders, one_round
+from mello.api.play_orders import PlayOrders, one_round, show_round
 from mello.models import PlayerStatus
 from test_soloist_api import connected_api, entity, playback_state
 
@@ -183,6 +183,24 @@ def test_a_show_that_goes_round_is_saved_once(tmp_path):
     assert store.get(SHOW) == e
     store.put(PLAYLIST, [TRACKS[0], TRACKS[1], TRACKS[0]])
     assert store.get(PLAYLIST) == [TRACKS[0], TRACKS[1], TRACKS[0]]   # a song may be in there twice
+
+
+def test_a_whole_round_of_a_show_replaces_the_old_order():
+    """A new episode (#28) was put after #16, where the old list happened to end."""
+    old = EPISODES[3:5] + EPISODES[:3]                 # 4 5 1 2 3; 6 is new
+    api, daemon, store = setup(contexts={SHOW: EPISODES * 4})
+    store.put(SHOW, old, complete=False)
+    api._play_direct(SHOW, old, 4, False, api._play_epoch, False)
+    api.next()                                         # after 3, the end of the old list
+    assert wait_until(lambda: daemon.plays[-1] == EPISODES[3])
+    assert store.get(SHOW) == EPISODES
+
+
+def test_an_episode_that_does_not_come_round_is_left_out():
+    e = EPISODES
+    assert show_round('gone', e + e[:2]) == e
+    assert show_round(e[2], e[3:] + e[:3]) == e[2:] + e[:2]
+    assert show_round(e[0], e[1:]) is None             # only the next part
 
 
 def test_orders_and_names_survive_a_restart_and_do_not_expire(tmp_path):
