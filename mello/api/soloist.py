@@ -37,6 +37,11 @@ _SWITCH_TIMEOUT = 15.0
 _PING_INTERVAL = 10
 _PING_TIMEOUT = 5
 
+# After power-on Soloist answers its socket about 12s before it is logged in
+# to Spotify; every play in between is refused. A play asked for within this
+# long after the socket opened waits for the login instead.
+_LOGIN_GRACE = 30.0
+
 # Becoming the active device took ~1s on the device.
 _ACTIVATE_TIMEOUT = 6.0
 # Backstop for the "loading" state shown while a resume is being positioned.
@@ -214,7 +219,11 @@ class SoloistAPI:
         # Bumped by abort_play(); a running play() notices and stops skipping.
         self._play_epoch = 0
         self._socket_open = False
+        self._socket_opened_at = 0.0
         self._logged_in = False
+        # What we know of the login came from this connection, not from before
+        # Soloist restarted.
+        self._login_known = False
         self._is_active = False
         self._status = 'idle'
         self._status_since = 0.0
@@ -290,6 +299,8 @@ class SoloistAPI:
     def _on_open(self, _ws):
         with self._state_lock:
             self._socket_open = True
+            self._socket_opened_at = time.monotonic()
+            self._login_known = False
         if self._was_connected:
             logger.info('Soloist socket reconnected')
             if self.on_connect:
@@ -306,6 +317,7 @@ class SoloistAPI:
         with self._state_lock:
             was_open = self._socket_open
             self._socket_open = False
+            self._state_changed.notify_all()
         if was_open:
             logger.warning('Soloist socket disconnected')
         # Unblock a command that was waiting on a daemon that just went away.
@@ -347,6 +359,7 @@ class SoloistAPI:
             was_active = self._is_active
             if event_type == 'auth_state':
                 self._logged_in = bool(event.get('logged_in'))
+                self._login_known = True
                 self._is_active = bool(event.get('is_active'))
                 if not self._logged_in:
                     self._clear_playback()
@@ -700,6 +713,10 @@ class SoloistAPI:
             self._resume_target = None
             self._positioning_uri = None
             self._abandoned_uri = None
+
+        self._wait_for_login(epoch)
+        if self._aborted(epoch):
+            return False
 
         if skip_to_uri and paused and self._is_on(uri, skip_to_uri):
             # Already on that track of that album (play after pause): no need
@@ -1416,6 +1433,30 @@ class SoloistAPI:
             self._state_changed.notify_all()
         if self.on_update:
             self.on_update()
+
+    def _wait_for_login(self, epoch: int):
+        """Give a Soloist that has just started the time to log in.
+
+        A child presses play as soon as the covers are there. That used to be
+        refused ("Connect via Spotify") until the login was done, so on
+        2026-12-24 play was pressed ten times in ten seconds. Returns at once
+        when logged in, when the play is aborted, or when Soloist has been up
+        long enough to know there is no login.
+        """
+        with self._state_lock:
+            if self._login_ready_unlocked() or not self._socket_open:
+                return
+            left = self._socket_opened_at + _LOGIN_GRACE - time.monotonic()
+        if left <= 0:
+            return
+        logger.info('Soloist play: waiting for Soloist to log in to Spotify')
+        started = time.monotonic()
+        self._wait_for(lambda: self._login_ready_unlocked() or not self._socket_open or self._play_epoch != epoch, left)
+        logger.info(f'Soloist play: waited {time.monotonic() - started:.1f}s for the login '
+                    f'(logged in: {self.logged_in})')
+
+    def _login_ready_unlocked(self) -> bool:
+        return self._logged_in and self._login_known
 
     def _activate(self) -> Optional[bool]:
         """Make this device the one Spotify plays on.

@@ -47,7 +47,7 @@ class AutoPauseManager:
             timeout = self._get_timeout()
             logger.info(f'Auto-pause: new context, timer reset ({timeout // 60}min)')
             self._context_uri = context_uri
-            self._play_start_time = time.time()
+            self._play_start_time = time.monotonic()
             self._is_fading = False
     
     def on_stop(self):
@@ -59,7 +59,7 @@ class AutoPauseManager:
         if not is_playing or not self._play_start_time or self._is_fading:
             return False
         
-        elapsed = time.time() - self._play_start_time
+        elapsed = time.monotonic() - self._play_start_time
         timeout = self._get_timeout()
         if elapsed >= timeout:
             logger.info(f'Auto-pause: {timeout // 60} minutes reached, fading out...')

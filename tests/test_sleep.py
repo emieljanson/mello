@@ -2,6 +2,7 @@
 Tests for SleepManager and touch-wake safety guards.
 """
 from pathlib import Path
+import time
 from unittest.mock import MagicMock, patch
 
 import sys
@@ -24,7 +25,7 @@ def test_sleep_allowed_when_enabled(monkeypatch):
     mgr = make_sleep_manager(monkeypatch)
     mgr.last_activity = 100
 
-    with patch('mello.managers.sleep.time.time', return_value=100 + 121):
+    with patch('mello.managers.sleep.time.monotonic', return_value=100 + 121):
         assert mgr.check_sleep(is_playing=False) is True
 
     assert mgr.is_sleeping is True
@@ -35,7 +36,7 @@ def test_sleep_blocked_when_disabled(monkeypatch):
     mgr.last_activity = 100
     mgr.disable_sleep('touch wake unavailable')
 
-    with patch('mello.managers.sleep.time.time', return_value=100 + 121):
+    with patch('mello.managers.sleep.time.monotonic', return_value=100 + 121):
         assert mgr.check_sleep(is_playing=False) is False
 
     assert mgr.is_sleeping is False
@@ -67,3 +68,13 @@ def test_touch_failure_reason_is_consumed_once():
     assert handler.is_available is False
     assert handler.consume_failure_reason() == 'touch read loop exited'
     assert handler.consume_failure_reason() is None
+
+
+def test_clock_set_from_the_internet_does_not_put_the_speaker_to_sleep(monkeypatch):
+    """A Pi has no clock of its own: after power-on the time jumps ahead (an hour on 2026-12-24)."""
+    mgr = make_sleep_manager(monkeypatch)
+
+    with patch('time.time', return_value=time.time() + 4640):
+        assert mgr.check_sleep(is_playing=False) is False
+
+    assert mgr.is_sleeping is False

@@ -1,7 +1,7 @@
 """
 Tests for AutoPauseManager - verifies the variable timeout actually works.
 
-Uses time.time() monkeypatching so tests run instantly (no real waiting).
+Uses time.monotonic() monkeypatching so tests run instantly (no real waiting).
 """
 import sys
 import threading
@@ -43,14 +43,14 @@ class TestTimerStartsAndResets:
         mgr = make_manager(timeout_seconds=1800)
         mgr.on_play('spotify:album:abc')
 
-        with patch('time.time', return_value=mgr._play_start_time + 1799):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 1799):
             assert mgr.check(is_playing=True) is False
 
     def test_triggers_at_timeout(self, make_manager):
         mgr = make_manager(timeout_seconds=1800)
         mgr.on_play('spotify:album:abc')
 
-        with patch('time.time', return_value=mgr._play_start_time + 1800):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 1800):
             with patch.object(mgr, '_trigger_fade_out'):
                 assert mgr.check(is_playing=True) is True
 
@@ -59,7 +59,7 @@ class TestTimerStartsAndResets:
         mgr.on_play('spotify:album:abc')
         first_start = mgr._play_start_time
 
-        with patch('time.time', return_value=first_start + 500):
+        with patch('time.monotonic', return_value=first_start + 500):
             mgr.on_play('spotify:album:xyz')
 
         assert mgr._play_start_time != first_start
@@ -89,10 +89,10 @@ class TestVariableTimeout:
         mgr = make_manager(timeout_seconds=15 * 60)
         mgr.on_play('spotify:album:abc')
 
-        with patch('time.time', return_value=mgr._play_start_time + 14 * 60):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 14 * 60):
             assert mgr.check(is_playing=True) is False
 
-        with patch('time.time', return_value=mgr._play_start_time + 15 * 60):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 15 * 60):
             with patch.object(mgr, '_trigger_fade_out'):
                 assert mgr.check(is_playing=True) is True
 
@@ -100,14 +100,14 @@ class TestVariableTimeout:
         mgr = make_manager(timeout_seconds=60 * 60)
         mgr.on_play('spotify:album:abc')
 
-        with patch('time.time', return_value=mgr._play_start_time + 30 * 60):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 30 * 60):
             assert mgr.check(is_playing=True) is False
 
     def test_120_min_timeout_triggers_at_120_min(self, make_manager):
         mgr = make_manager(timeout_seconds=120 * 60)
         mgr.on_play('spotify:album:abc')
 
-        with patch('time.time', return_value=mgr._play_start_time + 120 * 60):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 120 * 60):
             with patch.object(mgr, '_trigger_fade_out'):
                 assert mgr.check(is_playing=True) is True
 
@@ -122,12 +122,12 @@ class TestVariableTimeout:
         )
         mgr.on_play('spotify:album:abc')
 
-        with patch('time.time', return_value=mgr._play_start_time + 25 * 60):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 25 * 60):
             assert mgr.check(is_playing=True) is False
 
         timeout_box[0] = 15 * 60
 
-        with patch('time.time', return_value=mgr._play_start_time + 25 * 60):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 25 * 60):
             with patch.object(mgr, '_trigger_fade_out'):
                 assert mgr.check(is_playing=True) is True
 
@@ -137,7 +137,7 @@ class TestCheckGuards:
         mgr = make_manager()
         mgr.on_play('spotify:album:abc')
 
-        with patch('time.time', return_value=mgr._play_start_time + 9999):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 9999):
             assert mgr.check(is_playing=False) is False
 
     def test_no_trigger_when_no_context(self, make_manager):
@@ -149,7 +149,7 @@ class TestCheckGuards:
         mgr.on_play('spotify:album:abc')
         mgr._is_fading = True
 
-        with patch('time.time', return_value=mgr._play_start_time + 9999):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 9999):
             assert mgr.check(is_playing=True) is False
 
     def test_null_context_resets(self, make_manager):
@@ -219,10 +219,10 @@ class TestSettingsIntegration:
         )
         mgr.on_play('spotify:album:abc')
 
-        with patch('time.time', return_value=mgr._play_start_time + 59 * 60):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 59 * 60):
             assert mgr.check(is_playing=True) is False
 
-        with patch('time.time', return_value=mgr._play_start_time + 60 * 60):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 60 * 60):
             with patch.object(mgr, '_trigger_fade_out'):
                 assert mgr.check(is_playing=True) is True
 
@@ -245,5 +245,5 @@ class TestSettingsIntegration:
         )
         mgr.on_play('spotify:album:abc')
 
-        with patch('time.time', return_value=mgr._play_start_time + 45 * 60):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 45 * 60):
             assert mgr.check(is_playing=True) is False

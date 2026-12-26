@@ -444,7 +444,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         # touch while asleep may wake it.
         self.evdev_touch.wake_event.clear()
         self.bluetooth.pause_monitoring()
-        idle = time.time() - self.sleep_manager.last_activity
+        idle = time.monotonic() - self.sleep_manager.last_activity
         self.tracker.on_sleep(idle)
 
     def _handle_signal(self, signum, frame):
@@ -756,9 +756,9 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         if (np.playing and 'playlist' in (np.context_uri or '')):
             if np.context_uri != self._cover_collect_context:
                 self._cover_collect_context = np.context_uri
-                self._context_change_time = time.time()
+                self._context_change_time = time.monotonic()
                 self._last_cover_collect_key = None
-            elif time.time() - self._context_change_time > 2.0:
+            elif time.monotonic() - self._context_change_time > 2.0:
                 track_key = (np.context_uri, np.track_cover)
                 if track_key != self._last_cover_collect_key and np.track_cover:
                     self._last_cover_collect_key = track_key
@@ -822,7 +822,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         recent_focus_commit = bool(
             focused_uri
             and self._last_play_commit_uri == focused_uri
-            and (time.time() - self._last_play_commit_at) < 1.25
+            and (time.monotonic() - self._last_play_commit_at) < 1.25
         )
 
         # A song that loads (after next) is not paused: keep showing pause, and

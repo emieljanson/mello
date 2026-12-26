@@ -389,7 +389,7 @@ class UsageTracker:
     # ------------------------------------------------------------------
 
     def _start_session(self, np: NowPlaying):
-        self._session_start = time.time()
+        self._session_start = time.monotonic()
         self._session_context = np.context_uri
         self._session_album = np.track_album
         self._session_artist = np.track_artist
@@ -411,7 +411,7 @@ class UsageTracker:
     def _end_session(self, reason: str):
         duration = 0
         if self._session_start:
-            duration = round(time.time() - self._session_start)
+            duration = round(time.monotonic() - self._session_start)
         self._add_daily_seconds(duration)
 
         properties = {

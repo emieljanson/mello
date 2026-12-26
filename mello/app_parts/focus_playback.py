@@ -130,7 +130,7 @@ class FocusPlaybackMixin:
         self._user_driving = False
         # Keep the marker for loading feedback until /status confirms playback.
         self._last_play_commit_uri = uri
-        self._last_play_commit_at = time.time()
+        self._last_play_commit_at = time.monotonic()
         # The wait for Spotify to confirm starts now, not when the request was
         # queued: reaching a late chapter can take longer than the whole
         # confirmation window, and ended in a false "Loading failed".
@@ -213,7 +213,7 @@ class FocusPlaybackMixin:
             self._reset_context_switch_watchdog()
             return
 
-        now = time.time()
+        now = time.monotonic()
         if self._context_switch_stall_since <= 0.0:
             self._context_switch_stall_since = now
             return
@@ -384,7 +384,7 @@ class FocusPlaybackMixin:
         self._user_driving = True
         self._requested_focus_epoch = self._focus_epoch
         self._requested_focus_uri = uri
-        self._requested_focus_since = time.time()
+        self._requested_focus_since = time.monotonic()
         self.playback.play_state.start_loading()
         now_playing = self.now_playing
         if now_playing.context_uri and now_playing.context_uri != uri:
@@ -396,7 +396,7 @@ class FocusPlaybackMixin:
         if self._spotify_inactive.is_set() or item is None:
             return
 
-        now = time.time()
+        now = time.monotonic()
         status_ready = not self._status_unknown and now - self._last_status_ok_at < 4.0
         if self._requested_focus_uri == item.uri:
             if self.playback.play_in_progress:
