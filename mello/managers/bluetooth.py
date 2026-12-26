@@ -64,11 +64,13 @@ class BluetoothManager:
         on_toast: Callable[[str], None],
         on_invalidate: Callable[[], None],
         on_audio_changed: Callable[[bool], None],
+        is_loading: Callable[[], bool] = lambda: False,
     ):
         self._settings = settings
         self._on_toast = on_toast
         self._on_invalidate = on_invalidate
         self._on_audio_changed = on_audio_changed
+        self._is_loading = is_loading
 
         self._lock = threading.Lock()
         self._paired_devices: List[BluetoothDevice] = []
@@ -88,6 +90,7 @@ class BluetoothManager:
         self._pause_event.set()  # Start unpaused
         self._reconnect_cooldown: int = 0
         self._reconnect_failures: int = 0
+        self._reconnect_postponed: int = 0
         self._audio_generation: int = 0  # Bumped on each activate/deactivate to cancel stale threads
 
     # ------------------------------------------------------------------
@@ -859,7 +862,16 @@ class BluetoothManager:
 
         # Skip if already connected (poll will pick it up)
         if 'Connected: yes' in self._get_device_info(dev.mac):
+            self._reconnect_postponed = 0
             return
+
+        # Looking for a headphone that is off takes ~6 s, in which the wifi
+        # (same chip) nearly stands still: covers that take 0.4 s took 5-6 s.
+        # Wait while a song is being picked or loaded, up to a minute.
+        if self._is_loading() and self._reconnect_postponed < 12:
+            self._reconnect_postponed += 1
+            return
+        self._reconnect_postponed = 0
 
         logger.info(f'Bluetooth: auto-reconnect {dev.name} (attempt {self._reconnect_failures + 1})')
 

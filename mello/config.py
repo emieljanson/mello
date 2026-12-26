@@ -148,6 +148,8 @@ WM8960_SINK = 'alsa_output.platform-soc_sound.stereo-fallback'
 
 # How often to poll BT connection state (seconds)
 BT_MONITOR_INTERVAL = 5.0
+# No looking for a headphone this long after a touch: it slows the wifi down
+WIFI_NEEDED_AFTER_TOUCH = 15.0
 
 # How long to scan for new devices (seconds)
 BT_SCAN_DURATION = 20.0
@@ -166,6 +168,7 @@ PROGRESS_EXPIRY_HOURS = 96  # Expire saved progress after 96 hours
 PLAY_CONFIRM_TIMEOUT = 12.0    # Seconds before an accepted play that does nothing has failed
 PLAY_BUFFERING_TIMEOUT = 40.0  # The same, while Spotify says it is loading the song
 BUFFERING_SPINNER_DELAY = 1.0  # A song that loads longer than this shows the loading dots
+SKIP_SILENCE_WINDOW = 2.0  # Loading this soon after next/previous: silence the song that is left
 CONTEXT_SWITCH_WATCHDOG_TIMEOUT = 60.0  # Hard failsafe for stuck context-switch loading
 
 # ============================================

@@ -7,7 +7,7 @@ import logging
 import time
 from typing import Optional
 
-from ..config import PLAY_TIMER_DELAY, PLAY_CONFIRM_TIMEOUT, PLAY_BUFFERING_TIMEOUT, CONTEXT_SWITCH_WATCHDOG_TIMEOUT
+from ..config import PLAY_TIMER_DELAY, PLAY_CONFIRM_TIMEOUT, PLAY_BUFFERING_TIMEOUT, CONTEXT_SWITCH_WATCHDOG_TIMEOUT, SKIP_SILENCE_WINDOW
 from ..models import CatalogItem, NowPlaying, PlayerStatus
 from ..utils import run_async
 
@@ -299,6 +299,8 @@ class FocusPlaybackMixin:
 
     def _send_skips(self, skips: list, resume: bool = False):
         """Send next/previous to the player; `resume` when it was paused."""
+        self._silence_skip_until = time.monotonic() + SKIP_SILENCE_WINDOW
+
         def _do_skip():
             for api_fn in skips:
                 if not api_fn():

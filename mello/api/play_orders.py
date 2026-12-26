@@ -33,6 +33,10 @@ def playable(uri) -> bool:
     return isinstance(uri, str) and uri.startswith(('spotify:track:', 'spotify:episode:'))
 
 
+def _is_show(context_uri: str) -> bool:
+    return context_uri.startswith('spotify:show:')
+
+
 class PlayOrders:
     """Track orders per context URI, saved to a JSON file."""
 
@@ -55,6 +59,10 @@ class PlayOrders:
                 for entry in self._orders.values():
                     # Orders saved before placeholders were filtered out.
                     entry['items'] = [u for u in entry['items'] if playable(u)]
+                # A show's order from before whole rounds were read may have
+                # episodes in the wrong place: read it again.
+                self._orders = {k: v for k, v in self._orders.items()
+                                if not _is_show(k) or v.get('rounds')}
         except (OSError, ValueError) as e:
             logger.warning(f'Play orders unreadable, starting empty: {e}')
 
@@ -88,20 +96,26 @@ class PlayOrders:
             return ((self._orders.get(context_uri) or {}).get('names') or {}).get(track_uri)
 
     def put(self, context_uri: str, items: List[str], complete: bool = True,
-            names: Optional[dict] = None):
-        """Remember an order; a partial one is joined to what is known."""
+            names: Optional[dict] = None, whole_round: bool = False):
+        """Remember an order; a partial one is joined to what is known.
+
+        whole_round: all of it as it is today (a show that went round), which
+        replaces what was known but may still get new episodes.
+        """
         items = [u for u in items if playable(u)]
         if not items:
             return
         with self._lock:
             old = self._orders.get(context_uri)
-            if not complete and old and not old.get('complete'):
+            if not complete and not whole_round and old and not old.get('complete'):
                 items = _join(old['items'], list(items))
+            items = _once_each(context_uri, items)
             kept_names = dict((old or {}).get('names') or {})
             kept_names.update(names or {})
             kept_names = {k: v for k, v in kept_names.items() if k in set(items)}
             self._orders[context_uri] = {'items': list(items), 'complete': complete,
-                                         'learned_at': self._clock(), 'names': kept_names}
+                                         'learned_at': self._clock(), 'names': kept_names,
+                                         'rounds': True}
             self._save()
         logger.info(f'Play order learned: {context_uri[:50]} ({len(items)} items'
                     f'{"" if complete else ", part of it"})')
@@ -135,6 +149,30 @@ def one_round(current: str, upcoming: List[str]) -> Tuple[List[str], bool]:
     if current in upcoming:
         return [current] + upcoming[:upcoming.index(current)], True
     return [current] + list(upcoming), False
+
+
+def show_round(current: str, upcoming: List[str]) -> Optional[List[str]]:
+    """All episodes of a show in order, or None when the queue does not go round.
+
+    An episode that plays but does not come round again is no longer listed in
+    its show, and has no place in the order.
+    """
+    once = list(dict.fromkeys(upcoming))
+    if len(once) == len(upcoming) and current not in once:
+        return None
+    if current in once:
+        start = once.index(current)
+        return once[start:] + once[:start]
+    return once
+
+
+def _once_each(context_uri: str, items: List[str]) -> List[str]:
+    """A show's queue runs round and round; each episode counts once.
+
+    Without this the saved order of a show grew by a whole round at every
+    reading (seen: 29 episodes saved as 401). Playlists may hold a song twice.
+    """
+    return list(dict.fromkeys(items)) if _is_show(context_uri) else list(items)
 
 
 def _join(old: List[str], new: List[str]) -> List[str]:

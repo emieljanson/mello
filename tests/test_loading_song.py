@@ -251,3 +251,87 @@ def test_waiting_next_is_dropped_when_spotify_moves_to_another_device(playback_a
     app._on_spotify_inactive()
     app._apply_spotify_inactive()
     assert app._waiting_skips is None
+
+
+def test_the_old_song_is_silent_as_soon_as_next_is_tapped(playback_app, monkeypatch):
+    """It sounded on for 0.8 s under the new title."""
+    app = playback_app
+    _skips(app, monkeypatch)
+    _report_status(app, _status('spotify:track:1'))
+    app._sync_to_playing()
+    app.volume.mute.assert_not_called()
+    app._skip_track(app.api.next)
+    _report_status(app, _status('spotify:track:2', buffering=True))
+    app.volume.unmute.reset_mock()
+    app._sync_to_playing()
+    app.volume.mute.assert_called_once()
+    app.volume.unmute.assert_not_called()
+    _report_status(app, _status('spotify:track:2'))
+    app._sync_to_playing()
+    app.volume.unmute.assert_called()
+
+
+def test_a_song_change_nobody_tapped_for_is_not_muted(playback_app):
+    """Audiobook parts follow each other without a gap."""
+    app = playback_app
+    app.catalog_manager.items[0].uri = 'spotify:album:a'
+    _report_status(app, _status('spotify:track:2', buffering=True))
+    app._sync_to_playing()
+    app.volume.mute.assert_not_called()
+
+
+def test_next_counts_as_loading_until_the_new_song_is_there():
+    api, daemon, _ = _direct()
+    api.next()
+    status = PlayerStatus.from_dict(api.status())
+    assert (status.track_uri, status.playing) == (TRACKS[2], False)
+    api.prev()                                         # back again before it was sent
+    status = PlayerStatus.from_dict(api.status())
+    assert (status.track_uri, status.playing) == (TRACKS[1], True)
+
+
+def test_next_at_the_last_known_episode_moves_on_one_not_two():
+    """A show that Spotify starts past the last known episode skipped one."""
+    import mello.api.soloist as module
+    from test_direct_play import EPISODES, SHOW, wait_until
+    api, daemon, store = setup(show_starts_at=3)       # Spotify starts at episode 4
+    store.put(SHOW, EPISODES[:3], complete=False)
+    api._play_direct(SHOW, EPISODES[:3], 2, False, api._play_epoch, False)
+    assert api.next() is True
+    assert wait_until(lambda: SHOW in daemon.plays and daemon.item == EPISODES[3])
+    time.sleep(module._STEP_SETTLE_S + 0.3)
+    assert daemon.item == EPISODES[3]
+
+
+def test_an_episode_the_show_no_longer_lists_is_followed_by_one_not_two(monkeypatch):
+    """Het Klokhuis, 26 December: Spotify started at #4, Mello skipped on to #5."""
+    from test_direct_play import EPISODES, SHOW, wait_until
+    gone = 'spotify:episode:gone'
+    api, daemon, store = setup(show_starts_at=3)
+    api._play_direct(SHOW, [gone], 0, False, api._play_epoch, False)
+    api.next()
+    assert wait_until(lambda: daemon.item == EPISODES[3])
+    time.sleep(0.4)
+    assert daemon.item == EPISODES[3]
+    assert 'skip_next' not in [m['command'] for m in api.sent]
+
+
+def test_a_show_goes_round_after_its_last_episode():
+    from test_direct_play import EPISODES, SHOW, wait_until
+    api, daemon, store = setup()
+    store.put(SHOW, EPISODES, complete=False)
+    api._play_direct(SHOW, EPISODES, 5, False, api._play_epoch, False)
+    api.next()
+    assert wait_until(lambda: daemon.plays[-1] == EPISODES[0])
+
+
+def test_the_wifi_is_needed_while_a_song_is_picked_or_loads(playback_app):
+    app = playback_app
+    app._last_touch_at = float('-inf')
+    _report_status(app, _status('spotify:track:1'))
+    assert not app._is_picking_or_loading()
+    _report_status(app, _status('spotify:track:2', buffering=True))
+    assert app._is_picking_or_loading()
+    _report_status(app, _status('spotify:track:2'))
+    app._last_touch_at = time.monotonic()
+    assert app._is_picking_or_loading()

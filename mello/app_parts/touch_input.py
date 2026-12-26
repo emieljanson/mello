@@ -93,6 +93,7 @@ class TouchInputMixin:
     
     def _handle_touch_down(self, pos, touched_at: Optional[float] = None):
         """Handle touch/mouse down."""
+        self._last_touch_at = time.monotonic()
         # Menu intercept — track touch start for scroll vs tap detection
         if self.setup_menu.is_open:
             self._menu_touch_start = pos

@@ -18,7 +18,7 @@ import time
 from typing import Callable, Optional
 
 
-from .play_orders import PlayOrders, one_round, playable
+from .play_orders import PlayOrders, one_round, playable, show_round
 from ..utils import LazyModule
 
 # Connected from a background thread, after the first frame (see LazyModule).
@@ -580,11 +580,13 @@ class SoloistAPI:
             if pending and direct and not pending['beyond']:
                 # Quick taps on next/previous: show where they lead at once;
                 # the track itself starts when the tapping stops.
+                # Another song counts as loading: the old one still sounds, and
+                # the app silences it.
                 target = direct['order'][pending['index']]
                 return {
                     'stopped': False,
                     'paused': False,
-                    'buffering': False,
+                    'buffering': target != item.get('uri'),
                     'volume': self._volume,
                     'context_uri': context_uri,
                     'repeat_context': True,
@@ -815,7 +817,7 @@ class SoloistAPI:
                 # Looping makes the queue show the whole round of a short
                 # album (the app switches it on after the start anyway).
                 self.set_repeat_context(True)
-            order, complete = self._learn_now(uri)
+            order, complete, _ = self._learn_now(uri)
             if skip_to_uri in order or _is_show(uri):
                 # Straight to the saved track. For a show that starts past it
                 # (Spotify picks the starting episode), the saved episode is
@@ -1237,15 +1239,30 @@ class SoloistAPI:
             # Start it paused-ish: it begins wherever Spotify starts it.
             if self._play_context(context, None, True, epoch, learn=False) is not True:
                 return
-            order, complete = self._learn_now(context)
-            if last in order and order.index(last) + 1 < len(order):
+            order, complete, seen = self._learn_now(context)
+            follows = seen[seen.index(last) + 1] if last in seen[:-1] else None
+            if follows in order:
+                index = order.index(follows)   # what Spotify itself plays next
+            elif last in order and order.index(last) + 1 < len(order):
                 index = order.index(last) + 1
+            else:
+                index = None
+            if index is not None:
                 self._play_direct(context, order, index, False, epoch, complete and _never_changes(context))
             else:
                 # Not in sight from where Spotify started: the old way.
                 self._end_positioning()
-                if self.play(context, skip_to_uri=last, paused=False, native=True) is True:
-                    self._transport('skip_next')
+                if (self.play(context, skip_to_uri=last, paused=False, native=True) is True
+                        and self._item_uri() == last):
+                    upcoming = self._upcoming()
+                    if upcoming or upcoming is None:   # None: could not be read
+                        self._transport('skip_next')
+                    elif order:
+                        # Past the end Spotify picks something of its own
+                        # (seen on the device: an unrelated podcast).
+                        self._play_direct(context, order, 0, False, epoch, complete and _never_changes(context))
+                # Not there either (an episode Spotify no longer lists in its
+                # show): go on where Spotify starts, without missing that one.
 
         threading.Thread(target=go_on, daemon=True, name='beyond-known').start()
 
@@ -1315,13 +1332,14 @@ class SoloistAPI:
         if pending['beyond']:
             self._continue_beyond_known(context, last)
             return
-        if index == current:
-            return
-        if self._transport('play', uri=track):
-            self._command('set_repeat_track', enabled=True)
-        else:
+        if index != current:
+            if self._transport('play', uri=track):
+                self._command('set_repeat_track', enabled=True)
+                return
             with self._state_lock:
                 direct['stepped_from'] = None
+        if self.on_update:
+            self.on_update()   # still on the same song after all
 
     def _enter_direct_from_context_unlocked(self) -> Optional[dict]:
         """The album plays the normal way; with its order known, next/previous go direct."""
@@ -1340,24 +1358,35 @@ class SoloistAPI:
         return self._direct
 
     def _learn_now(self, uri: str):
-        """Read the order of `uri`, which plays the normal way right now."""
+        """Read the order of `uri`, which plays the normal way right now.
+
+        Returns (order, complete, queue as read just now).
+        """
+        if _is_show(uri):
+            # Without repeat a show's queue stops at its last episode, and is
+            # empty there: no way to tell what comes after it.
+            self.set_repeat_context(True)
         with self._state_lock:
             current = self._item_uri_unlocked()
         upcoming = self._upcoming_items()
         if not current or not upcoming:
             logger.info(f'Play order not learned: no queue for {uri[:50]}')
             entry = self.play_orders.entry(uri)
-            return (entry[0], entry[1]) if entry else ([], False)
+            return (entry[0], entry[1], []) if entry else ([], False, [])
         uris = [u for u, _ in upcoming]
+        seen = [current] + uris
         order, complete = one_round(current, uris)
         complete = complete and _never_changes(uri)
+        whole_show = show_round(current, uris) if _is_show(uri) else None
+        if whole_show:
+            order = whole_show
         names = {u: n for u, n in upcoming if n}
         with self._state_lock:
             if self._item:
                 names.setdefault(current, _name(self._item))
-        self.play_orders.put(uri, order, complete, names)
+        self.play_orders.put(uri, order, complete, names, whole_round=bool(whole_show))
         entry = self.play_orders.entry(uri)
-        return (entry[0], entry[1]) if entry else (order, complete)
+        return (entry[0], entry[1], seen) if entry else (order, complete, seen)
 
     def _learn_order_later(self, uri: str):
         """Read the order of `uri` as soon as it plays (in the background)."""

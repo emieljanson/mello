@@ -72,7 +72,7 @@ class PlaybackController:
         self.play_state = PlayState()
 
         # Progress tracking
-        self.last_progress_save: float = 0
+        self.last_progress_save: float = float('-inf')
         self.last_saved_track_uri: Optional[str] = None
 
         # Mock playback

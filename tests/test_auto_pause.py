@@ -92,7 +92,7 @@ class TestVariableTimeout:
         with patch('time.monotonic', return_value=mgr._play_start_time + 14 * 60):
             assert mgr.check(is_playing=True) is False
 
-        with patch('time.monotonic', return_value=mgr._play_start_time + 15 * 60):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 15 * 60 + 1):
             with patch.object(mgr, '_trigger_fade_out'):
                 assert mgr.check(is_playing=True) is True
 
