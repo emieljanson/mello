@@ -539,6 +539,11 @@ class SoloistAPI:
 
             context_uri = self._shown_context_unlocked()
             item = self._item
+            direct = self._direct
+            if item and direct and self._status != 'paused':
+                uri = self._item_uri_unlocked()
+                if uri == direct.get('left') and uri != direct['order'][direct['index']]:
+                    item = None   # the next one is asked for, Spotify is still on the old one
             if not item:
                 if not context_uri:
                     return {'stopped': True, 'paused': False, 'context_uri': None, 'track': None}
@@ -1546,8 +1551,7 @@ class SoloistAPI:
         direct = self._direct
         if not direct:
             return None
-        context = (self._context or {}).get('uri')
-        track = context if context in direct['order'] else direct['order'][direct['index']]
+        track = direct['order'][direct['index']]
         return {
             'uri': track,
             'name': self.play_orders.name(direct['context'], track) if self.play_orders else None,

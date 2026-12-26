@@ -41,6 +41,10 @@ def test_tap_while_the_next_song_loads_pauses_and_stays_on_it(playback_app, tmp_
     assert app.playback.pause_intent_active
     assert catalog.get_progress('spotify:album:a')['uri'] == 'spotify:track:new'
 
+    app._toggle_play()                                 # again, before Spotify confirmed the pause
+    assert app.api.plays == ['spotify:album:a']
+    assert catalog.get_progress('spotify:album:a')['uri'] == 'spotify:track:new'
+
 
 def test_buffering_is_neither_paused_nor_stopped():
     assert NowPlaying(stopped=False, context_uri='x').buffering
@@ -84,6 +88,7 @@ def _direct():
 
 def test_the_track_asked_for_is_known_before_spotify_names_it():
     api, daemon, _ = _direct()
+    api._direct.update(index=2, left=TRACKS[1])        # next was sent
     event = playback_state(status='buffering', position_ms=0, repeat='track')
     event['context'] = entity(TRACKS[2], 'Ctx')
     event['item'] = None
@@ -91,6 +96,18 @@ def test_the_track_asked_for_is_known_before_spotify_names_it():
     status = PlayerStatus.from_dict(api.status())
     assert (status.context_uri, status.track_uri, status.track_name) == (ALBUM, TRACKS[2], f'Name {TRACKS[2]}')
     assert not status.playing
+
+
+def test_right_after_next_the_old_track_is_no_longer_reported():
+    """Pausing in that moment saved the old track as the place to go on from."""
+    api, daemon, _ = _direct()
+    direct = api._direct
+    direct.update(index=2, left=TRACKS[1])             # next was sent, no answer yet
+    status = PlayerStatus.from_dict(api.status())
+    assert (status.track_uri, status.playing) == (TRACKS[2], False)
+    daemon.item, daemon.status = TRACKS[2], 'playing'
+    api._handle_event(daemon.snapshot())
+    assert PlayerStatus.from_dict(api.status()).playing
 
 
 def test_leaving_an_album_never_shows_its_track_as_something_new():

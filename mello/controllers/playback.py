@@ -99,7 +99,7 @@ class PlaybackController:
         elif now_playing.playing:
             logger.info('Pausing...')
             self._execute_pause('pause_while_playing')
-        elif self.is_item_buffering(items[selected_index], now_playing):
+        elif not self.pause_intent_active and self.is_item_buffering(items[selected_index], now_playing):
             logger.info('Pausing while the song loads...')
             self._execute_pause('pause_while_buffering')
         elif now_playing.paused:

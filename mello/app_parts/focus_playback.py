@@ -264,8 +264,8 @@ class FocusPlaybackMixin:
         # A song that is still loading (after next) counts as playing, as the
         # button shows. Taking this tap for "play" started the album at its
         # saved place: back to the song before.
-        buffering = self.selected_index < len(items) and self.playback.is_item_buffering(
-            items[self.selected_index], now_playing)
+        buffering = (not self.playback.pause_intent_active and self.selected_index < len(items)
+                     and self.playback.is_item_buffering(items[self.selected_index], now_playing))
         if now_playing.playing or buffering or self.playback.has_pending_play:
             if now_playing.playing or (buffering and now_playing.track_uri):
                 # Remember the exact spot: play after pause resumes from saved
