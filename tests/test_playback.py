@@ -531,3 +531,11 @@ class TestRetryBackoffGuards:
 
         calls = [c.args[0] for c in api.play.call_args_list]
         assert calls == ['spotify:album:first']
+
+
+def test_the_first_progress_save_does_not_depend_on_how_long_the_device_is_on():
+    controller = PlaybackController(MagicMock(), MagicMock(), MagicMock())
+    with patch('mello.controllers.playback.run_async') as run, \
+            patch('mello.controllers.playback.time.monotonic', return_value=3.0):
+        controller.save_progress(NowPlaying(playing=True, stopped=False, context_uri='c', track_uri='t'))
+    run.assert_called_once()
