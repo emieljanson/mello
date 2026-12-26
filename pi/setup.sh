@@ -153,7 +153,7 @@ else
   echo "WM8960 Audio HAT driver already installed"
 fi
 # One speaker plays left and right (same as pi/migrate.sh 026)
-bash "$CODE_DIR/pi/mono-speaker.sh" || echo "  Mono sound could not be set"
+bash "$CODE_DIR/pi/mono-speaker.sh" || echo "  Mono sound could not be set, the nightly update tries again"
 
 # ============================================
 # 4-5. Spotify: Soloist, Spotify's own player for speakers
