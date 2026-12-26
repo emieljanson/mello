@@ -254,6 +254,26 @@ class TestAutoReconnectStrategy:
             bt._try_auto_reconnect(paired)
         assert bt._bt_connect.call_count == 2
 
+    def test_looks_less_often_for_a_headphone_that_stays_off(self, bt, settings):
+        bt._get_device_info = lambda mac: 'Connected: no'
+        bt._bt_connect = MagicMock(return_value=False)
+        paired = [BluetoothDevice(
+            mac='AA:BB:CC:DD:EE:FF', name='Headphones',
+            paired=True, connected=False, is_audio=True,
+        )]
+        waits = []
+        for _ in range(8):
+            bt._try_auto_reconnect(paired)
+            waits.append(bt._reconnect_cooldown * 5)
+            bt._reconnect_cooldown = 0
+        assert waits == [30, 30, 30, 60, 120, 300, 300, 300]
+
+        bt._reconnect_cooldown = 60
+        bt.resume_monitoring()                       # the screen woke up
+        bt._try_auto_reconnect(paired)
+        assert bt._bt_connect.call_count == 9
+        assert bt._reconnect_cooldown == 6
+
     @patch('mello.managers.bluetooth.subprocess.run')
     def test_cooldown_prevents_reconnect(self, mock_run, bt, settings):
         """When cooldown is active, should not attempt any connection."""

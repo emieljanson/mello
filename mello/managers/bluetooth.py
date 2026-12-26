@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass
 from typing import Optional, List, Callable
 
-from ..config import WM8960_SINK, BT_MONITOR_INTERVAL, BT_SCAN_DURATION
+from ..config import WM8960_SINK, BT_MONITOR_INTERVAL, BT_RECONNECT_WAITS, BT_SCAN_DURATION
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +144,7 @@ class BluetoothManager:
 
     def resume_monitoring(self):
         """Resume BT polling (e.g. on wake). Triggers immediate poll."""
+        self._look_again_soon()
         self._pause_event.set()
         logger.info('Bluetooth: monitoring resumed')
 
@@ -158,6 +159,7 @@ class BluetoothManager:
 
     def start_scan(self):
         """Start BT discovery via BlueZ D-Bus API in background."""
+        self._look_again_soon()
         self._scan_stop_event.clear()
 
         def _do():
@@ -829,6 +831,7 @@ class BluetoothManager:
 
     def _handle_device_disconnected(self, prev_dev: BluetoothDevice):
         logger.info(f'Bluetooth: {prev_dev.name} disconnected')
+        self._look_again_soon()
         self._set_default_sink(WM8960_SINK)
         with self._lock:
             self._connected_device = None
@@ -839,6 +842,22 @@ class BluetoothManager:
             self._on_audio_changed(False)
         self._on_toast(f'{prev_dev.name} disconnected')
         self._on_invalidate()
+
+    def _back_off(self):
+        """An attempt failed: wait longer the more often it did.
+
+        Every attempt slows the wifi down for ~6 s, and a headphone that stays
+        in a drawer was looked for 3028 times in six weeks.
+        """
+        waits = BT_RECONNECT_WAITS
+        wait = waits[min(self._reconnect_failures, len(waits) - 1)]
+        self._reconnect_failures += 1
+        self._reconnect_cooldown = round(wait / BT_MONITOR_INTERVAL)
+
+    def _look_again_soon(self):
+        """The screen woke up, the Bluetooth menu opened or a headphone just left."""
+        self._reconnect_failures = 0
+        self._reconnect_cooldown = 0
 
     def _try_auto_reconnect(self, paired: list):
         """Try to reconnect a paired audio device (headphone turned on).
@@ -878,8 +897,7 @@ class BluetoothManager:
         # Light attempt first: plain connect without adapter restart
         if not self._bt_connect(dev.mac):
             # Device not reachable — back off, don't escalate
-            self._reconnect_failures += 1
-            self._reconnect_cooldown = 6  # ~30s
+            self._back_off()
             return
 
         # Connected — check if PipeWire created a sink
@@ -902,6 +920,4 @@ class BluetoothManager:
                 self._set_connected(connected_dev, sink)
             self._reconnect_failures = 0
         else:
-            self._reconnect_failures += 1
-            # Back off: 6 poll cycles (~30s) between attempts
-            self._reconnect_cooldown = 6
+            self._back_off()

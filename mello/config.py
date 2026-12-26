@@ -148,6 +148,9 @@ WM8960_SINK = 'alsa_output.platform-soc_sound.stereo-fallback'
 
 # How often to poll BT connection state (seconds)
 BT_MONITOR_INTERVAL = 5.0
+# After each failed attempt to reach a headphone, how long until the next one.
+# Starts over when the screen wakes up or the Bluetooth menu opens.
+BT_RECONNECT_WAITS = (30, 30, 30, 60, 120, 300)
 # No looking for a headphone this long after a touch: it slows the wifi down
 WIFI_NEEDED_AFTER_TOUCH = 15.0
 
