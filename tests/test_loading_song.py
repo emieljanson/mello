@@ -240,3 +240,14 @@ def test_next_after_pausing_an_album_that_was_still_starting_starts_it(playback_
     _report_status(app, _status('spotify:track:1'))
     app._send_waiting_skips(app.catalog_manager.items[0])
     assert sent == ['next']
+
+
+def test_waiting_next_is_dropped_when_spotify_moves_to_another_device(playback_app, monkeypatch):
+    app = playback_app
+    _skips(app, monkeypatch)
+    app.playback._playing_uri = app.catalog_manager.items[0].uri
+    app._skip_track(app.api.next)
+    assert app._waiting_skips
+    app._on_spotify_inactive()
+    app._apply_spotify_inactive()
+    assert app._waiting_skips is None

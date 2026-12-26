@@ -366,6 +366,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         self._user_driving = False
         self.playback.stop_all()
         self._clear_manual_pause_lock('spotify_inactive')
+        self._waiting_skips = None
         self._spotify_inactive.clear()
         logger.info('SPOTIFY inactive | cancelled pending local playback')
     
