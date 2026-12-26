@@ -2,6 +2,7 @@
 Tests for SoloistAPI: state caching, go-librespot-shaped status, and commands.
 """
 import json
+import threading
 import time
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -775,3 +776,72 @@ def test_stuck_buffering_is_rechecked_at_most_every_two_seconds(monkeypatch):
     clock[0] += 1.5
     api.status()
     assert [m['command'] for m in api.sent].count('get_state') == 2
+
+
+def _starting_api():
+    """Soloist right after power-on: socket open, login not done yet."""
+    def reply(message):
+        if not api._logged_in:
+            return {'type': 'error', 'message': 'command requires authentication'}
+        return {'type': 'command_result', 'command': message['command']}
+
+    api = SoloistAPI('ws://127.0.0.1:9090', command_timeout=0.2)
+    api.ws = MagicMock()
+    api.sent = []
+
+    def send(raw):
+        message = json.loads(raw)
+        api.sent.append(message)
+        api._handle_event(reply(message))
+
+    api.ws.send = send
+    api._on_open(api.ws)
+    return api
+
+
+def test_play_right_after_power_on_waits_for_the_login():
+    api = _starting_api()
+    login = threading.Timer(0.2, api._handle_event, args=(
+        {'type': 'auth_state', 'logged_in': True, 'is_active': True, 'device_name': 'Mello'},))
+    login.start()
+
+    assert api.play('spotify:album:a1') is True
+
+    assert [m['uri'] for m in api.sent if m['command'] == 'play'] == ['spotify:album:a1']
+
+
+def test_swiping_away_ends_the_wait_for_the_login():
+    api = _starting_api()
+    threading.Timer(0.2, api.abort_play).start()
+    started = time.monotonic()
+
+    assert api.play('spotify:album:a1') is False
+
+    assert time.monotonic() - started < 5.0
+    assert not [m for m in api.sent if m['command'] in ('activate', 'play')]
+
+
+def test_no_login_long_after_the_start_is_reported_at_once():
+    api = _starting_api()
+    import mello.api.soloist as soloist_mod
+
+    api._socket_opened_at -= soloist_mod._LOGIN_GRACE
+    started = time.monotonic()
+
+    assert api.play('spotify:album:a1') is None
+
+    assert time.monotonic() - started < 1.0
+
+
+def test_login_from_before_a_restart_of_soloist_does_not_count():
+    api = _starting_api()
+    login = {'type': 'auth_state', 'logged_in': True, 'is_active': True, 'device_name': 'Mello'}
+    api._handle_event(login)
+    api._on_close(api.ws, None, None)
+    api._on_open(api.ws)
+    threading.Timer(0.3, api._handle_event, args=(login,)).start()
+    started = time.monotonic()
+
+    assert api.play('spotify:album:a1') is True
+
+    assert time.monotonic() - started >= 0.2

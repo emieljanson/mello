@@ -183,7 +183,7 @@ def test_transfer_to_computer_does_not_start_mello_again(
 ):
     app = playback_app
     clock = SimpleNamespace(now=100.0)
-    monkeypatch.setattr(time, 'time', lambda: clock.now)
+    monkeypatch.setattr(time, 'monotonic', lambda: clock.now)
     stopped = {'stopped': True, 'paused': False, 'track': None}
     _report_status(app, stopped)
     if started_on_mello:
@@ -217,7 +217,7 @@ def test_transfer_to_computer_does_not_start_mello_again(
 def test_swiping_still_mutes_immediately_and_plays_once_when_settled(playback_app, monkeypatch):
     app = playback_app
     clock = SimpleNamespace(now=100.0)
-    monkeypatch.setattr(time, 'time', lambda: clock.now)
+    monkeypatch.setattr(time, 'monotonic', lambda: clock.now)
     _report_status(app, {'stopped': False, 'paused': False, 'context_uri': 'spotify:album:a',
                          'repeat_context': True, 'track': {'uri': 'spotify:track:a'}})
 
@@ -245,7 +245,7 @@ def test_transfer_cancels_swipe_but_new_play_can_take_over(
 ):
     app = playback_app
     clock = SimpleNamespace(now=100.0)
-    monkeypatch.setattr(time, 'time', lambda: clock.now)
+    monkeypatch.setattr(time, 'monotonic', lambda: clock.now)
     _report_status(app, {'stopped': False, 'paused': False, 'context_uri': 'spotify:album:a',
                          'repeat_context': True, 'track': {'uri': 'spotify:track:a'}})
     app._snap_to(1)
@@ -437,13 +437,20 @@ class TestRepeatContextSync:
 class TestContextSwitchWatchdog:
     """Safety net for stuck context-switch mute/loading states."""
 
+    @pytest.fixture(autouse=True)
+    def machine_up_for_an_hour(self, monkeypatch):
+        # monotonic() counts from boot: on a fresh CI machine "a minute ago"
+        # would be negative, which reads as "timer not started".
+        real = time.monotonic
+        monkeypatch.setattr(time, 'monotonic', lambda: real() + 3600)
+
     def test_watchdog_does_not_trigger_before_timeout(self):
         focused = _item('1', 'spotify:album:a', 'A')
         app = _make_mello([focused], NowPlaying(playing=True, context_uri='spotify:album:b'))
         app._requested_focus_epoch = app._focus_epoch
         app._requested_focus_uri = focused.uri
-        app._requested_focus_since = time.time() - 30.0
-        app._context_switch_stall_since = time.time() - (CONTEXT_SWITCH_WATCHDOG_TIMEOUT - 1.0)
+        app._requested_focus_since = time.monotonic() - 30.0
+        app._context_switch_stall_since = time.monotonic() - (CONTEXT_SWITCH_WATCHDOG_TIMEOUT - 1.0)
 
         app._check_context_switch_watchdog(focused)
 
@@ -457,8 +464,8 @@ class TestContextSwitchWatchdog:
         app._pending_focus_uri = focused.uri
         app._requested_focus_epoch = app._focus_epoch
         app._requested_focus_uri = focused.uri
-        app._requested_focus_since = time.time() - (CONTEXT_SWITCH_WATCHDOG_TIMEOUT + 2.0)
-        app._context_switch_stall_since = time.time() - (CONTEXT_SWITCH_WATCHDOG_TIMEOUT + 1.0)
+        app._requested_focus_since = time.monotonic() - (CONTEXT_SWITCH_WATCHDOG_TIMEOUT + 2.0)
+        app._context_switch_stall_since = time.monotonic() - (CONTEXT_SWITCH_WATCHDOG_TIMEOUT + 1.0)
         app._user_driving = True
 
         with pytest.MonkeyPatch.context() as mp:
@@ -479,7 +486,7 @@ class TestContextSwitchWatchdog:
     def test_watchdog_resets_timer_when_stall_condition_clears(self):
         focused = _item('1', 'spotify:album:a', 'A')
         app = _make_mello([focused], NowPlaying(playing=False, paused=True, context_uri='spotify:album:a'))
-        app._context_switch_stall_since = time.time() - 10.0
+        app._context_switch_stall_since = time.monotonic() - 10.0
         app._pending_focus_uri = None
         app._requested_focus_uri = None
         app._user_driving = False

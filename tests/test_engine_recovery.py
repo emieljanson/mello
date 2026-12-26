@@ -50,7 +50,7 @@ def test_reachable_but_unusable_status_restarts_after_sustained_failure(
 ):
     app = _make_refresh_app()
     app._status_failure_started_at = 0.0
-    mock_time.time.side_effect = [100.0, 161.0]
+    mock_time.monotonic.side_effect = [100.0, 161.0]
     mock_run.return_value = MagicMock(returncode=0, stderr='')
 
     app._refresh_status()

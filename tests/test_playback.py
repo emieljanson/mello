@@ -161,7 +161,7 @@ class TestProgressSave:
 
     def test_save_progress_respects_interval(self):
         pc, api, catalog, _ = _make_controller()
-        pc.last_progress_save = time.time()  # Just saved
+        pc.last_progress_save = time.monotonic()  # Just saved
         np = NowPlaying(playing=True, context_uri='spotify:album:x')
         pc.save_progress(np)
         # Should not have submitted a save (too recent)
@@ -251,7 +251,7 @@ class TestLoadingState:
         pc._play_in_progress = True
         np = NowPlaying()
         pc.update_loading_state(np, carousel_settled=True, play_timer_active=False)
-        pc.play_state.loading_since = time.time() - 1  # Fake elapsed time
+        pc.play_state.loading_since = time.monotonic() - 1  # Fake elapsed time
         assert pc.play_state.is_loading is True
 
     def test_loading_continues_while_play_in_progress(self):

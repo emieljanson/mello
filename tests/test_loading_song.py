@@ -69,11 +69,11 @@ def test_a_slow_start_is_not_called_failed(playback_app):
     item = app.catalog_manager.items[0]
     app._requested_focus_uri = item.uri
     app._requested_focus_epoch = app._focus_epoch
-    app._requested_focus_since = time.time() - 20
+    app._requested_focus_since = time.monotonic() - 20
     _report_status(app, _status('spotify:track:new', buffering=True))
     app._update_focus_playback(item)
     app._show_toast.assert_not_called()
-    app._requested_focus_since = time.time() - 41
+    app._requested_focus_since = time.monotonic() - 41
     app._update_focus_playback(item)
     app._show_toast.assert_called_once()
 
@@ -83,7 +83,7 @@ def test_nothing_happening_still_fails_after_12_seconds(playback_app):
     item = app.catalog_manager.items[0]
     app._requested_focus_uri = item.uri
     app._requested_focus_epoch = app._focus_epoch
-    app._requested_focus_since = time.time() - 13
+    app._requested_focus_since = time.monotonic() - 13
     _report_status(app, {'stopped': True, 'track': None})
     app._update_focus_playback(item)
     app._show_toast.assert_called_once()

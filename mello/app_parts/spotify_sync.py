@@ -88,11 +88,11 @@ class SpotifySyncMixin:
                 logger.info('CONNECTION RESTORED (was disconnected)')
                 self._startup_ready = True
                 if self._connection_lost_at:
-                    self.tracker.on_engine_reconnected(time.time() - self._connection_lost_at)
+                    self.tracker.on_engine_reconnected(time.monotonic() - self._connection_lost_at)
                     self._connection_lost_at = 0.0
             else:
                 logger.warning(f'CONNECTION LOST after {self._connection_fail_count} failures')
-                self._connection_lost_at = time.time()
+                self._connection_lost_at = time.monotonic()
             logger.info(f'  fail_count={self._connection_fail_count}, status={raw is not None}')
         
         if raw and isinstance(raw, dict):
@@ -130,7 +130,7 @@ class SpotifySyncMixin:
                     self._spotify_inactive.set()
                 self._now_playing = current
                 self._status_failure_started_at = 0.0
-                self._last_status_ok_at = time.time()
+                self._last_status_ok_at = time.monotonic()
                 self._status_unknown = False
 
             if status.context_uri != previous.context_uri or status.playing != previous.playing:
@@ -168,7 +168,7 @@ class SpotifySyncMixin:
             # Transport/timeout errors are "unknown", not "stopped".
             # Keep last known now_playing to avoid duplicate play re-triggers.
             self._status_unknown = True
-            now = time.time()
+            now = time.monotonic()
             if self._status_failure_started_at == 0.0:
                 self._status_failure_started_at = now
             if now - self._last_status_unknown_log > 3.0:
@@ -234,7 +234,7 @@ class SpotifySyncMixin:
             self._repeat_context_uri = context_uri
             return
 
-        now = time.time()
+        now = time.monotonic()
         if self._repeat_context_uri == context_uri and now - self._repeat_context_last_attempt < 15.0:
             return
 
@@ -371,8 +371,8 @@ class SpotifySyncMixin:
 
     def _get_cached_network_status(self) -> bool:
         """Return cached network status, refreshing every 10 seconds."""
-        now = time.time()
-        if now - self._network_check_time >= 10:
+        now = time.monotonic()
+        if not self._network_check_time or now - self._network_check_time >= 10:
             self._network_check_time = now
             # Called from the draw loop: asking NetworkManager takes a
             # process launch (a stutter every 10s), so do it off to the side.
