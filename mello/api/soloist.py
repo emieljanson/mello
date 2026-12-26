@@ -217,6 +217,9 @@ class SoloistAPI:
         self._socket_open = False
         self._socket_opened_at = 0.0
         self._logged_in = False
+        # What we know of the login came from this connection, not from before
+        # Soloist restarted.
+        self._login_known = False
         self._is_active = False
         self._status = 'idle'
         self._status_since = 0.0
@@ -293,6 +296,7 @@ class SoloistAPI:
         with self._state_lock:
             self._socket_open = True
             self._socket_opened_at = time.monotonic()
+            self._login_known = False
         if self._was_connected:
             logger.info('Soloist socket reconnected')
             if self.on_connect:
@@ -351,6 +355,7 @@ class SoloistAPI:
             was_active = self._is_active
             if event_type == 'auth_state':
                 self._logged_in = bool(event.get('logged_in'))
+                self._login_known = True
                 self._is_active = bool(event.get('is_active'))
                 if not self._logged_in:
                     self._clear_playback()
@@ -1376,16 +1381,19 @@ class SoloistAPI:
         long enough to know there is no login.
         """
         with self._state_lock:
-            if self._logged_in or not self._socket_open:
+            if self._login_ready_unlocked() or not self._socket_open:
                 return
             left = self._socket_opened_at + _LOGIN_GRACE - time.monotonic()
         if left <= 0:
             return
         logger.info('Soloist play: waiting for Soloist to log in to Spotify')
         started = time.monotonic()
-        self._wait_for(lambda: self._logged_in or not self._socket_open or self._play_epoch != epoch, left)
+        self._wait_for(lambda: self._login_ready_unlocked() or not self._socket_open or self._play_epoch != epoch, left)
         logger.info(f'Soloist play: waited {time.monotonic() - started:.1f}s for the login '
                     f'(logged in: {self.logged_in})')
+
+    def _login_ready_unlocked(self) -> bool:
+        return self._logged_in and self._login_known
 
     def _activate(self) -> Optional[bool]:
         """Make this device the one Spotify plays on.

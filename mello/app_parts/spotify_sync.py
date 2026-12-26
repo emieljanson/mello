@@ -371,7 +371,7 @@ class SpotifySyncMixin:
     def _get_cached_network_status(self) -> bool:
         """Return cached network status, refreshing every 10 seconds."""
         now = time.monotonic()
-        if now - self._network_check_time >= 10:
+        if not self._network_check_time or now - self._network_check_time >= 10:
             self._network_check_time = now
             # Called from the draw loop: asking NetworkManager takes a
             # process launch (a stutter every 10s), so do it off to the side.

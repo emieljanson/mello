@@ -436,6 +436,13 @@ class TestRepeatContextSync:
 class TestContextSwitchWatchdog:
     """Safety net for stuck context-switch mute/loading states."""
 
+    @pytest.fixture(autouse=True)
+    def machine_up_for_an_hour(self, monkeypatch):
+        # monotonic() counts from boot: on a fresh CI machine "a minute ago"
+        # would be negative, which reads as "timer not started".
+        real = time.monotonic
+        monkeypatch.setattr(time, 'monotonic', lambda: real() + 3600)
+
     def test_watchdog_does_not_trigger_before_timeout(self):
         focused = _item('1', 'spotify:album:a', 'A')
         app = _make_mello([focused], NowPlaying(playing=True, context_uri='spotify:album:b'))

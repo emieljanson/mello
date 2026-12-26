@@ -51,3 +51,15 @@ def test_screen_starts_without_the_network_libraries():
             "print(sorted(m for m in ('requests', 'websocket', 'posthog') if m in sys.modules))")
     out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == '[]'
+
+
+def test_only_the_endless_connection_refused_line_is_dropped(monkeypatch, tmp_path):
+    handlers_after_setup(monkeypatch, tmp_path, isatty=False)
+    log = logging.getLogger('websocket')
+
+    def kept(message):
+        return bool(log.filter(log.makeRecord('websocket', logging.ERROR, '', 0, message, (), None)))
+
+    assert not kept('[Errno 111] Connection refused - goodbye')
+    assert kept('Handshake status 403 Forbidden - goodbye')
+    assert log.isEnabledFor(logging.ERROR)

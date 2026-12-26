@@ -831,3 +831,17 @@ def test_no_login_long_after_the_start_is_reported_at_once():
     assert api.play('spotify:album:a1') is None
 
     assert time.monotonic() - started < 1.0
+
+
+def test_login_from_before_a_restart_of_soloist_does_not_count():
+    api = _starting_api()
+    login = {'type': 'auth_state', 'logged_in': True, 'is_active': True, 'device_name': 'Mello'}
+    api._handle_event(login)
+    api._on_close(api.ws, None, None)
+    api._on_open(api.ws)
+    threading.Timer(0.3, api._handle_event, args=(login,)).start()
+    started = time.monotonic()
+
+    assert api.play('spotify:album:a1') is True
+
+    assert time.monotonic() - started >= 0.2

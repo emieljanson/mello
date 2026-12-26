@@ -73,10 +73,18 @@ def setup_logging():
     # Quiet down noisy libraries
     logging.getLogger('urllib3').setLevel(logging.WARNING)
     logging.getLogger('requests').setLevel(logging.WARNING)
-    # Its only errors are "connection refused/lost - goodbye", once a second for
-    # as long as a speaker has no Spotify code (~40k lines a day, which pushed
-    # out everything useful). Mello logs losing and regaining Soloist itself.
-    logging.getLogger('websocket').setLevel(logging.CRITICAL)
+    logging.getLogger('websocket').setLevel(logging.WARNING)
+    logging.getLogger('websocket').addFilter(_not_connection_refused)
+
+
+def _not_connection_refused(record: logging.LogRecord) -> bool:
+    """Drop "Connection refused - goodbye" from the websocket library.
+
+    It comes once a second for as long as a speaker has no Spotify code (~40k
+    lines a day, pushing out everything useful). Mello logs by itself that it
+    has no connection to Soloist.
+    """
+    return 'Connection refused' not in record.getMessage()
 
 
 def log_system_info(logger: logging.Logger):
