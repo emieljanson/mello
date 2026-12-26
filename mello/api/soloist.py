@@ -173,6 +173,8 @@ class SoloistAPI:
         # sees one track (with track repeat on, so it never moves on to
         # something else by itself). {'context', 'order', 'index', 'ended'}
         self._direct: Optional[dict] = None
+        # (track, album) of the direct play that just ended, see _shown_context_unlocked.
+        self._left_direct: Optional[tuple] = None
         self._learn_epoch = 0
         self._queue_lock = threading.Lock()   # one get_queue at a time
         self._end_timer: Optional[threading.Timer] = None
@@ -245,7 +247,7 @@ class SoloistAPI:
         with self._state_lock:
             if not self._is_active:
                 return None
-            uri = self._context_uri_unlocked()
+            uri = self._shown_context_unlocked()
             if uri and uri == self._abandoned_uri:
                 return None
             return self._positioning_uri or uri
@@ -358,6 +360,8 @@ class SoloistAPI:
                 if item:
                     self._named_snapshots += 1
                 self._context = context
+                if not same_context:
+                    self._left_direct = None
                 self._position = event.get('position')
                 self._volume = event.get('volume')
                 self._is_active = bool(event.get('is_active'))
@@ -533,7 +537,7 @@ class SoloistAPI:
                     'track': None,
                 }
 
-            context_uri = self._context_uri_unlocked()
+            context_uri = self._shown_context_unlocked()
             item = self._item
             if not item:
                 if not context_uri:
@@ -546,7 +550,7 @@ class SoloistAPI:
                     'volume': self._volume,
                     'context_uri': context_uri,
                     'repeat_context': self._repeat == 'context' or self._direct is not None,
-                    'track': None,
+                    'track': self._direct_track_unlocked(),
                 }
 
             decorations = item.get('decorations') or {}
@@ -699,6 +703,8 @@ class SoloistAPI:
 
         with self._state_lock:
             self._end_direct_unlocked()
+            if self._left_direct and self._left_direct[0] == uri:
+                self._left_direct = None   # now wanted by itself
             self._learn_epoch += 1
         if native or not self.play_orders:
             return self._play_context(uri, skip_to_uri, paused, epoch, learn=False)
@@ -895,7 +901,10 @@ class SoloistAPI:
         self._end_timer = self._step_timer = None
         self._pending_step = None
         self._drop_queued_unlocked()
-        self._direct = None
+        direct, self._direct = self._direct, None
+        track = (self._context or {}).get('uri')
+        if direct and track in direct['order']:
+            self._left_direct = (track, direct['context'])
 
     def _drop_queued_unlocked(self):
         """The queued track is no longer wanted (it stays in Spotify's queue)."""
@@ -1519,6 +1528,35 @@ class SoloistAPI:
         if direct and uri and uri in direct['order']:
             return direct['context']
         return uri
+
+    def _shown_context_unlocked(self) -> Optional[str]:
+        """The context to report to the app.
+
+        A new play ends direct play before Spotify has moved on. Until it
+        does, the track that was playing still belongs to its album: reported
+        by itself, the app took it for something new and added its cover.
+        """
+        uri = self._context_uri_unlocked()
+        if self._left_direct and not self._direct and uri == self._left_direct[0]:
+            return self._left_direct[1]
+        return uri
+
+    def _direct_track_unlocked(self) -> Optional[dict]:
+        """The track direct play asked for, while Spotify has not named it yet."""
+        direct = self._direct
+        if not direct:
+            return None
+        context = (self._context or {}).get('uri')
+        track = context if context in direct['order'] else direct['order'][direct['index']]
+        return {
+            'uri': track,
+            'name': self.play_orders.name(direct['context'], track) if self.play_orders else None,
+            'artist_names': [],
+            'album_name': None,
+            'album_cover_url': None,
+            'position': 0,
+            'duration': 0,
+        }
 
     def _item_uri_unlocked(self) -> Optional[str]:
         return (self._item or {}).get('uri') or None

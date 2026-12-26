@@ -7,7 +7,7 @@ import logging
 import time
 from typing import Optional
 
-from ..config import PLAY_TIMER_DELAY, CONTEXT_SWITCH_WATCHDOG_TIMEOUT
+from ..config import PLAY_TIMER_DELAY, PLAY_CONFIRM_TIMEOUT, PLAY_BUFFERING_TIMEOUT, CONTEXT_SWITCH_WATCHDOG_TIMEOUT
 from ..models import CatalogItem, NowPlaying
 from ..utils import run_async
 
@@ -261,8 +261,13 @@ class FocusPlaybackMixin:
             return
         items = self.display_items
         now_playing = self.now_playing
-        if now_playing.playing or self.playback.has_pending_play:
-            if now_playing.playing:
+        # A song that is still loading (after next) counts as playing, as the
+        # button shows. Taking this tap for "play" started the album at its
+        # saved place: back to the song before.
+        buffering = self.selected_index < len(items) and self.playback.is_item_buffering(
+            items[self.selected_index], now_playing)
+        if now_playing.playing or buffering or self.playback.has_pending_play:
+            if now_playing.playing or (buffering and now_playing.track_uri):
                 # Remember the exact spot: play after pause resumes from saved
                 # progress, which is otherwise up to 10s old.
                 self.playback.save_progress(now_playing, force=True)
@@ -323,7 +328,11 @@ class FocusPlaybackMixin:
                 return
             if status_ready and self._is_item_playing(item):
                 self._clear_requested_focus()
-            elif now - self._requested_focus_since >= 12.0:
+            elif now - self._requested_focus_since >= (
+                    # Spotify is on it, only slow: it did start seconds after
+                    # "Loading failed" had been shown.
+                    PLAY_BUFFERING_TIMEOUT if self.playback.is_item_buffering(item, self.now_playing)
+                    else PLAY_CONFIRM_TIMEOUT):
                 self._clear_requested_focus()
                 logger.warning(f'PLAY confirmation timed out | uri={item.uri[:40]}')
                 self._show_toast('Loading failed, try again')

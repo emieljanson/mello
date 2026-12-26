@@ -163,6 +163,9 @@ PLAY_TIMER_DELAY = float(os.environ.get('MELLO_PLAY_DELAY', '0.4'))
 SYNC_COOLDOWN = 5.0  # Block sync for 5s after play timer fires
 PROGRESS_SAVE_INTERVAL = 10  # Save progress every 10 seconds
 PROGRESS_EXPIRY_HOURS = 96  # Expire saved progress after 96 hours
+PLAY_CONFIRM_TIMEOUT = 12.0    # Seconds before an accepted play that does nothing has failed
+PLAY_BUFFERING_TIMEOUT = 40.0  # The same, while Spotify says it is loading the song
+BUFFERING_SPINNER_DELAY = 1.0  # A song that loads longer than this shows the loading dots
 CONTEXT_SWITCH_WATCHDOG_TIMEOUT = 60.0  # Hard failsafe for stuck context-switch loading
 
 # ============================================

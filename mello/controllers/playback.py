@@ -84,6 +84,10 @@ class PlaybackController:
         """Check if an item is currently playing."""
         return item.uri == now_playing.context_uri and now_playing.playing
 
+    def is_item_buffering(self, item: CatalogItem, now_playing: NowPlaying) -> bool:
+        """Check if a song of this item is loading (after next, for example)."""
+        return item.uri == now_playing.context_uri and now_playing.buffering
+
     def toggle_play(self, items: List[CatalogItem], selected_index: int, now_playing: NowPlaying):
         """Toggle play/pause based on current state."""
         if not items:
@@ -95,6 +99,9 @@ class PlaybackController:
         elif now_playing.playing:
             logger.info('Pausing...')
             self._execute_pause('pause_while_playing')
+        elif self.is_item_buffering(items[selected_index], now_playing):
+            logger.info('Pausing while the song loads...')
+            self._execute_pause('pause_while_buffering')
         elif now_playing.paused:
             logger.info('Resuming...')
             self._clear_pause_override('resume_tap')
