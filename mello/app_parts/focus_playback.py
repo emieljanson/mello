@@ -8,7 +8,7 @@ import time
 from typing import Optional
 
 from ..config import PLAY_TIMER_DELAY, PLAY_CONFIRM_TIMEOUT, PLAY_BUFFERING_TIMEOUT, CONTEXT_SWITCH_WATCHDOG_TIMEOUT
-from ..models import CatalogItem, NowPlaying
+from ..models import CatalogItem, NowPlaying, PlayerStatus
 from ..utils import run_async
 
 logger = logging.getLogger('mello.app')
@@ -254,6 +254,20 @@ class FocusPlaybackMixin:
 
         run_async(_do_skip)
 
+    def _latest_now_playing(self, now_playing: NowPlaying) -> NowPlaying:
+        """What the player says right now, if it is on another song already."""
+        raw = self.api.status()
+        track = raw.get('track') if raw else None
+        if (not track or not track.get('uri') or raw.get('context_uri') != now_playing.context_uri
+                or track['uri'] == now_playing.track_uri):
+            return now_playing
+        status = PlayerStatus.from_dict(raw)
+        return NowPlaying(
+            playing=status.playing, paused=status.paused, stopped=status.stopped,
+            context_uri=status.context_uri, track_uri=status.track_uri, track_name=status.track_name,
+            track_artist=status.track_artist, position=status.position, duration=status.duration,
+        )
+
     def _toggle_play(self):
         """Toggle play/pause."""
         if self.mock_mode:
@@ -270,7 +284,8 @@ class FocusPlaybackMixin:
             if now_playing.playing or (buffering and now_playing.track_uri):
                 # Remember the exact spot: play after pause resumes from saved
                 # progress, which is otherwise up to 10s old.
-                self.playback.save_progress(now_playing, force=True)
+                # After next that may be a song the app has not heard of yet.
+                self.playback.save_progress(self._latest_now_playing(now_playing), force=True)
             self._set_manual_pause_lock('pause_tap')
             self._bump_focus_epoch('pause_tap')
             self._user_driving = False

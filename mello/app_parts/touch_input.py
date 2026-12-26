@@ -355,7 +355,9 @@ class TouchInputMixin:
             self._clear_manual_pause_lock('focus_changed')
 
             self.play_timer.cancel()
-            was_playing_or_loading = self.now_playing.playing or self.playback.play_in_progress
+            # A song still loading (after next) would start playing later on.
+            was_playing_or_loading = (self.now_playing.playing or self.now_playing.buffering
+                                      or self.playback.play_in_progress)
             self.playback.stop_all()
             self.volume.mute()
             now = time.time()

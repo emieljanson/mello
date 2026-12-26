@@ -72,6 +72,8 @@ _LEARN_WAIT = 6.0
 # a burst of skips to Soloist loses some (seen: 6 of 12 arrived) and makes it
 # open every track in between (seconds each for a podcast episode).
 _STEP_SETTLE_S = 0.35
+# After such a step Soloist may still report the old track for a while.
+_STEP_ARRIVES_S = 20.0
 # A playlist's order is checked again on its first start after this long
 # (starting a playlist and reading its order costs ~0.5 s); albums never
 # change, and a show is not re-read for this (starting a show costs 10-12 s):
@@ -539,11 +541,8 @@ class SoloistAPI:
 
             context_uri = self._shown_context_unlocked()
             item = self._item
-            direct = self._direct
-            if item and direct and self._status != 'paused':
-                uri = self._item_uri_unlocked()
-                if uri == direct.get('left') and uri != direct['order'][direct['index']]:
-                    item = None   # the next one is asked for, Spotify is still on the old one
+            if item and self._is_stepping_unlocked():
+                item = None   # the next one is asked for, Spotify is still on the old one
             if not item:
                 if not context_uri:
                     return {'stopped': True, 'paused': False, 'context_uri': None, 'track': None}
@@ -974,6 +973,10 @@ class SoloistAPI:
                 # Track repeat is direct play's; it must not stay on.
                 self._reset_track_repeat = self._repeat == 'track'
             return None
+        if self._is_stepping_unlocked():
+            return None   # late news about the track the child stepped away from
+        if item == order[direct['index']]:
+            direct['stepped_from'] = None
         direct['started'] = True
         position = (self._position or {}).get('position_ms') or 0
         duration = ((self._item.get('decorations') or {}).get('playback') or {}).get('duration_ms') or 0
@@ -1008,6 +1011,27 @@ class SoloistAPI:
         if retry:
             logger.warning('Soloist: the next track did not start, trying again')
         return direct['context'], self._next_index_unlocked(direct, index)
+
+    def _step_to_unlocked(self, index: int):
+        """Next/previous was used: direct play goes on at `index`."""
+        direct = self._direct
+        left = direct['order'][direct['index']]
+        self._drop_queued_unlocked()
+        direct.update(index=index, ended=None, last_pos=None, left=left,
+                      stepped_from=self._item_uri_unlocked(), stepped_at=time.time())
+
+    def _is_stepping_unlocked(self) -> bool:
+        """True while Spotify is still on the track that next/previous left.
+
+        Mello goes by the track that was asked for, also when the child
+        pauses before Spotify got there.
+        """
+        direct = self._direct
+        item = self._item_uri_unlocked()
+        if not direct or not item or item != direct.get('stepped_from') or item == direct['order'][direct['index']]:
+            return False
+        return (time.time() - direct['stepped_at'] < _STEP_ARRIVES_S
+                or (direct['hold'] and self._status == 'paused'))
 
     def _next_index_unlocked(self, direct: dict, index: int) -> Optional[int]:
         """The track after `index`, or None when that is not known."""
@@ -1268,9 +1292,7 @@ class SoloistAPI:
             if pending['beyond']:
                 last = direct['order'][index]
             elif index != current:
-                left = direct['order'][current]
-                self._drop_queued_unlocked()
-                direct.update(index=index, ended=None, last_pos=None, left=left)
+                self._step_to_unlocked(index)
             track = direct['order'][index]
             context = direct['context']
         if pending['beyond']:
@@ -1280,6 +1302,9 @@ class SoloistAPI:
             return
         if self._transport('play', uri=track):
             self._command('set_repeat_track', enabled=True)
+        else:
+            with self._state_lock:
+                direct['stepped_from'] = None
 
     def _enter_direct_from_context_unlocked(self) -> Optional[dict]:
         """The album plays the normal way; with its order known, next/previous go direct."""
@@ -1352,6 +1377,11 @@ class SoloistAPI:
             # its next track (or a tapped one) any more.
             if self._direct:
                 self._direct['hold'] = True
+                # A tap on next that was not sent yet still counts: that is
+                # where play goes on.
+                pending = self._pending_step
+                if pending and not pending['beyond'] and pending['index'] != self._direct['index']:
+                    self._step_to_unlocked(pending['index'])
             for timer in (self._end_timer, self._step_timer):
                 if timer:
                     timer.cancel()
@@ -1542,7 +1572,7 @@ class SoloistAPI:
         by itself, the app took it for something new and added its cover.
         """
         uri = self._context_uri_unlocked()
-        if self._left_direct and not self._direct and uri == self._left_direct[0]:
+        if self._left_direct and uri == self._left_direct[0]:
             return self._left_direct[1]
         return uri
 
@@ -1597,8 +1627,14 @@ class SoloistAPI:
             return False
         self._end_positioning()
         with self._state_lock:
+            stepping = self._is_stepping_unlocked()
             if self._direct:
                 self._direct['hold'] = False
+                track = self._direct['order'][self._direct['index']]
+                if stepping:
+                    self._direct['stepped_at'] = time.time()
+        if stepping:
+            return self._transport('play', uri=track)   # paused before Spotify got to it
         if was_positioning and already_playing:
             return True  # play(paused=True) left it running, see there
         return self._transport('play')

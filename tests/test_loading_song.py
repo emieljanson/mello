@@ -46,6 +46,17 @@ def test_tap_while_the_next_song_loads_pauses_and_stays_on_it(playback_app, tmp_
     assert catalog.get_progress('spotify:album:a')['uri'] == 'spotify:track:new'
 
 
+def test_swiping_away_while_a_song_loads_stops_it(playback_app):
+    app = playback_app
+    paused = []
+    app.api.pause = lambda: paused.append(1)
+    app.catalog_manager.items[0].uri = 'spotify:album:a'
+    _report_status(app, _status('spotify:track:new', buffering=True))
+    app._snap_to(1)
+    assert paused == [1]
+    app.volume.mute.assert_called()
+
+
 def test_buffering_is_neither_paused_nor_stopped():
     assert NowPlaying(stopped=False, context_uri='x').buffering
     assert not NowPlaying(stopped=False, paused=True, context_uri='x').buffering
@@ -88,7 +99,8 @@ def _direct():
 
 def test_the_track_asked_for_is_known_before_spotify_names_it():
     api, daemon, _ = _direct()
-    api._direct.update(index=2, left=TRACKS[1])        # next was sent
+    with api._state_lock:
+        api._step_to_unlocked(2)                       # next was sent
     event = playback_state(status='buffering', position_ms=0, repeat='track')
     event['context'] = entity(TRACKS[2], 'Ctx')
     event['item'] = None
@@ -101,13 +113,26 @@ def test_the_track_asked_for_is_known_before_spotify_names_it():
 def test_right_after_next_the_old_track_is_no_longer_reported():
     """Pausing in that moment saved the old track as the place to go on from."""
     api, daemon, _ = _direct()
-    direct = api._direct
-    direct.update(index=2, left=TRACKS[1])             # next was sent, no answer yet
+    with api._state_lock:
+        api._step_to_unlocked(2)                       # next was sent, no answer yet
+    api._handle_event(daemon.snapshot())               # late news about the old track
     status = PlayerStatus.from_dict(api.status())
     assert (status.track_uri, status.playing) == (TRACKS[2], False)
     daemon.item, daemon.status = TRACKS[2], 'playing'
     api._handle_event(daemon.snapshot())
     assert PlayerStatus.from_dict(api.status()).playing
+
+
+def test_pausing_right_after_next_goes_on_with_the_next_track():
+    """Tapped within the 0.35 s that quick taps are counted in."""
+    api, daemon, _ = _direct()
+    api.next()
+    api.abort_play()
+    api.pause()
+    status = PlayerStatus.from_dict(api.status())
+    assert (status.track_uri, status.paused) == (TRACKS[2], True)
+    api.resume()
+    assert daemon.item == TRACKS[2]
 
 
 def test_leaving_an_album_never_shows_its_track_as_something_new():
@@ -128,3 +153,16 @@ def test_that_track_picked_by_itself_is_shown_by_itself():
     api, daemon, _ = _direct()
     api.play(TRACKS[1])
     assert api.status()['context_uri'] == TRACKS[1]
+
+
+def test_title_of_a_loading_song():
+    from mello.models import CatalogItem
+    from mello.ui.renderer import Renderer
+    item = CatalogItem(id='1', uri='x', name='Het Klokhuis',
+                       current_track={'uri': 'old', 'name': 'Old episode'})
+
+    def title(**np):
+        return Renderer._get_track_key(item, NowPlaying(stopped=False, context_uri='x', **np), False, None, None, False)
+    assert title(track_uri='new', track_name='New episode') == ('New episode', '')
+    assert title(track_uri='new') == ('Het Klokhuis', '')      # name not known yet
+    assert title() == ('Old episode', '')                      # which one is not known
