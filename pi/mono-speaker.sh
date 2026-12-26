@@ -24,5 +24,12 @@ else
   echo "[mono-speaker] no mono setting of the audio HAT in $STATE, nothing to change"
 fi
 
-# Now too, without a restart. The card is not there yet during a first setup.
-amixer -q -c wm8960soundcard cset name='DAC Mono Mix' Mono 2>/dev/null || true
+# Now too, without a restart. The card is not there yet during a first setup;
+# the file above then does it at the next start. A card that has the setting
+# but refuses it is an error, so that migration 026 tries again next night.
+if amixer -c wm8960soundcard cget name='DAC Mono Mix' >/dev/null 2>&1; then
+  if ! amixer -q -c wm8960soundcard cset name='DAC Mono Mix' Mono; then
+    echo "[mono-speaker] could not set mono on the running audio HAT" >&2
+    exit 1
+  fi
+fi

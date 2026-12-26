@@ -1146,11 +1146,11 @@ MIXER_STATE = """state.wm8960soundcard {
 """
 
 
-def _run_mono_speaker(tmp_path, state):
+def _run_mono_speaker(tmp_path, state, amixer='exit 1'):
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / 'sudo').write_text('#!/bin/sh\nexec "$@"\n')
-    (bin_dir / 'amixer').write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/amixer"\nexit 1\n')
+    (bin_dir / 'amixer').write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/amixer"\n{amixer}\n')
     for tool in bin_dir.iterdir():
         tool.chmod(0o755)
     return subprocess.run(['bash', str(ROOT / 'pi/mono-speaker.sh')], capture_output=True, text=True,
@@ -1178,6 +1178,17 @@ def test_mono_speaker_leaves_speakers_without_the_setting_alone(tmp_path):
     other.write_text("name 'Something else'\nvalue Stereo\n")
     assert _run_mono_speaker(tmp_path, other).returncode == 0
     assert other.read_text() == "name 'Something else'\nvalue Stereo\n"
+
+
+def test_mono_speaker_reports_a_sound_card_that_refuses_mono(tmp_path):
+    # Reported as failed, migration 026 runs again on the next nightly update.
+    state = tmp_path / 'wm8960_asound.state'
+    state.write_text(MIXER_STATE)
+    refuses = 'case "$*" in *cset*) exit 1;; esac'
+    assert _run_mono_speaker(tmp_path, state, amixer=refuses).returncode != 0
+
+    assert _run_mono_speaker(tmp_path, state, amixer='exit 0').returncode == 0
+    assert "cset name=DAC Mono Mix Mono" in (tmp_path / 'amixer').read_text().splitlines()[-1]
 
 
 def test_mono_speaker_runs_on_new_and_existing_speakers():
