@@ -1113,6 +1113,14 @@ _migrate_025() {
 }
 
 # ============================================
+# Migration 026: Left and right together on the built-in speaker
+# ============================================
+# A Mello with one speaker missed half of every stereo song (pi/mono-speaker.sh).
+_migrate_026() {
+  bash "${MELLO_HOME:-$HOME}/mello/pi/mono-speaker.sh"
+}
+
+# ============================================
 # Before any migration: is this speaker on Soloist?
 # ============================================
 # From the version that added pi/needs-soloist on, Spotify plays through
@@ -1197,7 +1205,8 @@ MIGRATIONS_OK=true
   run_migration "022" "Make the speaker PipeWire's default output" &&
   run_migration "023" "WiFi watchdog outside the app" &&
   run_migration "024" "go-librespot is gone" &&
-  run_migration "025" "Mello logo from power-on, screen sooner"
+  run_migration "025" "Mello logo from power-on, screen sooner" &&
+  run_migration "026" "Left and right together on the built-in speaker"
 } || MIGRATIONS_OK=false
 
 CODE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
