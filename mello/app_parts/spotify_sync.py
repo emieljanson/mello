@@ -507,6 +507,11 @@ class SpotifySyncMixin:
                 and not self.playback.pause_intent_active
             ):
                 self.volume.unmute()
+            elif now_playing.buffering and time.monotonic() < self._silence_skip_until:
+                # Next/previous: the old song would sound on under the new
+                # title until Spotify has the new one. Unmuted once it plays.
+                self._silence_skip_until = 0.0
+                self.volume.mute()
             elif now_playing.playing and (self._manual_pause_lock or self.playback.pause_intent_active):
                 log_sync(
                     'ok_unmute_blocked',

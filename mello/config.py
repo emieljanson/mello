@@ -166,6 +166,7 @@ PROGRESS_EXPIRY_HOURS = 96  # Expire saved progress after 96 hours
 PLAY_CONFIRM_TIMEOUT = 12.0    # Seconds before an accepted play that does nothing has failed
 PLAY_BUFFERING_TIMEOUT = 40.0  # The same, while Spotify says it is loading the song
 BUFFERING_SPINNER_DELAY = 1.0  # A song that loads longer than this shows the loading dots
+SKIP_SILENCE_WINDOW = 2.0  # Loading this soon after next/previous: silence the song that is left
 CONTEXT_SWITCH_WATCHDOG_TIMEOUT = 60.0  # Hard failsafe for stuck context-switch loading
 
 # ============================================

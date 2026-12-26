@@ -217,6 +217,8 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         self._manual_pause_context_uri: Optional[str] = None
         # Next/previous taps made while an album starts: (album uri, skips).
         self._waiting_skips: Optional[tuple] = None
+        # Until when a loading song means the child just skipped to it.
+        self._silence_skip_until: float = 0.0
         self._context_switch_stall_since: float = 0.0
         self._last_context_watchdog_log: float = 0.0
         

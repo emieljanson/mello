@@ -567,11 +567,13 @@ class SoloistAPI:
             if pending and direct and not pending['beyond']:
                 # Quick taps on next/previous: show where they lead at once;
                 # the track itself starts when the tapping stops.
+                # Another song counts as loading: the old one still sounds, and
+                # the app silences it.
                 target = direct['order'][pending['index']]
                 return {
                     'stopped': False,
                     'paused': False,
-                    'buffering': False,
+                    'buffering': target != item.get('uri'),
                     'volume': self._volume,
                     'context_uri': context_uri,
                     'repeat_context': True,
@@ -1227,8 +1229,11 @@ class SoloistAPI:
             else:
                 # Not in sight from where Spotify started: the old way.
                 self._end_positioning()
-                if self.play(context, skip_to_uri=last, paused=False, native=True) is True:
+                if (self.play(context, skip_to_uri=last, paused=False, native=True) is True
+                        and self._item_uri() == last):
                     self._transport('skip_next')
+                # Not there either (a show that Spotify starts past it): what
+                # plays now is what follows. Skipping would miss that one.
 
         threading.Thread(target=go_on, daemon=True, name='beyond-known').start()
 
@@ -1298,13 +1303,14 @@ class SoloistAPI:
         if pending['beyond']:
             self._continue_beyond_known(context, last)
             return
-        if index == current:
-            return
-        if self._transport('play', uri=track):
-            self._command('set_repeat_track', enabled=True)
-        else:
+        if index != current:
+            if self._transport('play', uri=track):
+                self._command('set_repeat_track', enabled=True)
+                return
             with self._state_lock:
                 direct['stepped_from'] = None
+        if self.on_update:
+            self.on_update()   # still on the same song after all
 
     def _enter_direct_from_context_unlocked(self) -> Optional[dict]:
         """The album plays the normal way; with its order known, next/previous go direct."""
