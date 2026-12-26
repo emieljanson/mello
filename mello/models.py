@@ -101,6 +101,11 @@ class NowPlaying:
         if self.duration <= 0:
             return 0.0
         return min(1.0, self.position / self.duration)
+
+    @property
+    def buffering(self) -> bool:
+        """On its way to playing: a song that is still loading. Not paused."""
+        return bool(self.context_uri) and not (self.playing or self.paused or self.stopped)
     
     def __repr__(self) -> str:
         state = 'playing' if self.playing else ('paused' if self.paused else 'stopped')

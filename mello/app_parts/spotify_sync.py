@@ -278,7 +278,8 @@ class SpotifySyncMixin:
                 self.renderer.invalidate()
             return
         
-        if not self.now_playing.track_uri:
+        if not self.now_playing.track_uri or (
+                self.now_playing.buffering and not self.now_playing.track_cover):
             # Spotify switched to this album but has not said which track is
             # playing yet; its name and cover would come from nowhere.
             return

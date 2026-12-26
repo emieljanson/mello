@@ -7,8 +7,8 @@ import logging
 import time
 from typing import Optional
 
-from ..config import PLAY_TIMER_DELAY, CONTEXT_SWITCH_WATCHDOG_TIMEOUT
-from ..models import CatalogItem, NowPlaying
+from ..config import PLAY_TIMER_DELAY, PLAY_CONFIRM_TIMEOUT, PLAY_BUFFERING_TIMEOUT, CONTEXT_SWITCH_WATCHDOG_TIMEOUT
+from ..models import CatalogItem, NowPlaying, PlayerStatus
 from ..utils import run_async
 
 logger = logging.getLogger('mello.app')
@@ -142,6 +142,7 @@ class FocusPlaybackMixin:
         """Called by PlaybackController when play request failed."""
         if self._is_play_request_current(epoch, uri):
             self._clear_requested_focus()
+            self._waiting_skips = None
             self._user_driving = False
             logger.warning(f'Play failed for current focus: uri={uri[:40]} epoch={epoch}')
         else:
@@ -175,6 +176,7 @@ class FocusPlaybackMixin:
         self.tracker.on_watchdog_tripped(stall_age)
         self.playback.stop_all()
         self._bump_focus_epoch('watchdog_trip')
+        self._waiting_skips = None
         self._user_driving = False
         self.volume.mute()
         run_async(self.api.pause)
@@ -243,16 +245,86 @@ class FocusPlaybackMixin:
         )
 
     def _skip_track(self, api_fn):
-        """Save progress, then skip prev/next."""
-        self.playback.save_progress(self.now_playing, force=True)
+        """Save progress, then skip prev/next.
 
+        Next/previous always means "play that one", also after pause. While
+        the album is still starting, or has to be started first, the tap waits
+        for it: Spotify is not on the album's own track yet.
+        """
+        now_playing = self.now_playing
+        self.playback.save_progress(now_playing, force=True)
+        uri = self._current_focused_uri()
+        if self.mock_mode or uri is None:
+            self._send_skips([api_fn])
+            return
+
+        was_paused_by_tap = self._manual_pause_lock
+        self._clear_manual_pause_lock('skip_tap')
+        self.playback.clear_pause_intent('skip_tap')
+
+        skips = [api_fn]
+        if self._waiting_skips and self._waiting_skips[0] == uri:
+            skips = self._waiting_skips[1] + skips
+        self._waiting_skips = None
+
+        on_focused = now_playing.context_uri == uri
+        starting = self.playback.play_in_progress or (
+            not on_focused and uri in (self._pending_focus_uri, self._requested_focus_uri))
+        # Paused before the album got to its track: there is nothing to skip from.
+        loaded = on_focused and (now_playing.track_uri or (now_playing.buffering and not was_paused_by_tap))
+        playing_elsewhere = now_playing.playing and not on_focused
+        if not starting and (loaded or playing_elsewhere):
+            self._send_skips(skips, resume=now_playing.paused)
+            return
+        self._waiting_skips = (uri, skips)
+        logger.info(f'Skip waits for the album to start | uri={uri[:40]} | taps={len(skips)}')
+        if not starting:
+            self._play_item(uri)
+
+    def _send_waiting_skips(self, item: Optional[CatalogItem]):
+        """Send the next/previous taps made while the album was starting."""
+        waiting = self._waiting_skips
+        if waiting is None:
+            return
+        uri, skips = waiting
+        if item is None or item.uri != uri:
+            self._waiting_skips = None   # swiped away
+            return
+        now_playing = self.now_playing
+        if (self.playback.play_in_progress or self._manual_pause_lock or now_playing.context_uri != uri
+                or not (now_playing.playing or now_playing.buffering)):
+            return
+        self._waiting_skips = None
+        self._send_skips(skips)
+
+    def _send_skips(self, skips: list, resume: bool = False):
+        """Send next/previous to the player; `resume` when it was paused."""
         def _do_skip():
-            if not api_fn():
-                time.sleep(1)
+            for api_fn in skips:
                 if not api_fn():
-                    self._show_toast('Not connected')
+                    time.sleep(1)
+                    if not api_fn():
+                        self._show_toast('Not connected')
+                        return
+            # Back to the start of the same song leaves the player paused.
+            if resume and (self.api.status() or {}).get('paused'):
+                self.api.resume()
 
         run_async(_do_skip)
+
+    def _latest_now_playing(self, now_playing: NowPlaying) -> NowPlaying:
+        """What the player says right now, if it is on another song already."""
+        raw = self.api.status()
+        track = raw.get('track') if raw else None
+        if (not track or not track.get('uri') or raw.get('context_uri') != now_playing.context_uri
+                or track['uri'] == now_playing.track_uri):
+            return now_playing
+        status = PlayerStatus.from_dict(raw)
+        return NowPlaying(
+            playing=status.playing, paused=status.paused, stopped=status.stopped,
+            context_uri=status.context_uri, track_uri=status.track_uri, track_name=status.track_name,
+            track_artist=status.track_artist, position=status.position, duration=status.duration,
+        )
 
     def _toggle_play(self):
         """Toggle play/pause."""
@@ -261,11 +333,17 @@ class FocusPlaybackMixin:
             return
         items = self.display_items
         now_playing = self.now_playing
-        if now_playing.playing or self.playback.has_pending_play:
-            if now_playing.playing:
+        # A song that is still loading (after next) counts as playing, as the
+        # button shows. Taking this tap for "play" started the album at its
+        # saved place: back to the song before.
+        buffering = (not self.playback.pause_intent_active and self.selected_index < len(items)
+                     and self.playback.is_item_buffering(items[self.selected_index], now_playing))
+        if now_playing.playing or buffering or self.playback.has_pending_play:
+            if now_playing.playing or (buffering and now_playing.track_uri):
                 # Remember the exact spot: play after pause resumes from saved
                 # progress, which is otherwise up to 10s old.
-                self.playback.save_progress(now_playing, force=True)
+                # After next that may be a song the app has not heard of yet.
+                self.playback.save_progress(self._latest_now_playing(now_playing), force=True)
             self._set_manual_pause_lock('pause_tap')
             self._bump_focus_epoch('pause_tap')
             self._user_driving = False
@@ -323,8 +401,13 @@ class FocusPlaybackMixin:
                 return
             if status_ready and self._is_item_playing(item):
                 self._clear_requested_focus()
-            elif now - self._requested_focus_since >= 12.0:
+            elif now - self._requested_focus_since >= (
+                    # Spotify is on it, only slow: it did start seconds after
+                    # "Loading failed" had been shown.
+                    PLAY_BUFFERING_TIMEOUT if self.playback.is_item_buffering(item, self.now_playing)
+                    else PLAY_CONFIRM_TIMEOUT):
                 self._clear_requested_focus()
+                self._waiting_skips = None
                 logger.warning(f'PLAY confirmation timed out | uri={item.uri[:40]}')
                 self._show_toast('Loading failed, try again')
             return

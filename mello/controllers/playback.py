@@ -84,6 +84,10 @@ class PlaybackController:
         """Check if an item is currently playing."""
         return item.uri == now_playing.context_uri and now_playing.playing
 
+    def is_item_buffering(self, item: CatalogItem, now_playing: NowPlaying) -> bool:
+        """Check if a song of this item is loading (after next, for example)."""
+        return item.uri == now_playing.context_uri and now_playing.buffering
+
     def toggle_play(self, items: List[CatalogItem], selected_index: int, now_playing: NowPlaying):
         """Toggle play/pause based on current state."""
         if not items:
@@ -95,6 +99,9 @@ class PlaybackController:
         elif now_playing.playing:
             logger.info('Pausing...')
             self._execute_pause('pause_while_playing')
+        elif not self.pause_intent_active and self.is_item_buffering(items[selected_index], now_playing):
+            logger.info('Pausing while the song loads...')
+            self._execute_pause('pause_while_buffering')
         elif now_playing.paused:
             logger.info('Resuming...')
             self._clear_pause_override('resume_tap')
@@ -112,10 +119,8 @@ class PlaybackController:
 
     def play_item(self, uri: str, from_beginning: bool = False, epoch: int = 0):
         """Queue a play request (non-blocking). Only the latest request runs."""
-        self._clear_pause_override('new_play_intent')
         # Clear stale pause-intent so loading spinner can show for new play.
-        if self.play_state.pending_action == 'pause':
-            self.play_state.pending_action = None
+        self._drop_pause_intent('new_play_intent')
 
         with self._play_lock:
             if self._play_in_progress:
@@ -130,6 +135,16 @@ class PlaybackController:
             generation = self._play_generation
 
         run_async(self._execute_play, uri, from_beginning, epoch, generation)
+
+    def clear_pause_intent(self, reason: str):
+        """Next/previous was used: play is wanted again, also right after a pause."""
+        self._drop_pause_intent(reason)
+        self._on_resume()
+
+    def _drop_pause_intent(self, reason: str):
+        self._clear_pause_override(reason)
+        if self.play_state.pending_action == 'pause':
+            self.play_state.pending_action = None
 
     def stop_all(self):
         """Invalidate any running or pending play requests.

@@ -149,10 +149,15 @@ class Renderer:
             return None
         # Keep title tied to the focused context, and preserve it while paused
         # so resume shows the same track user paused on.
-        if ((now_playing.playing or now_playing.paused) and
-                now_playing.context_uri == item.uri and
-                now_playing.track_name):
-            return (now_playing.track_name, now_playing.track_artist or '')
+        if ((now_playing.playing or now_playing.paused or now_playing.buffering) and
+                now_playing.context_uri == item.uri):
+            if now_playing.track_name:
+                return (now_playing.track_name, now_playing.track_artist or '')
+            saved = item.current_track if isinstance(item.current_track, dict) else {}
+            if now_playing.track_uri and now_playing.track_uri != saved.get('uri'):
+                # On its way to a song whose name is not known yet: not the
+                # title of the song before.
+                return (item.name, '')
         # Fallback: show last saved track metadata for this context while
         # live now_playing has not caught up yet.
         current_track = item.current_track if isinstance(item.current_track, dict) else None
