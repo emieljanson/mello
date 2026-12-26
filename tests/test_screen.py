@@ -137,6 +137,17 @@ def test_bluetooth_lists_devices(renderer):
     assert any(b.color == COLORS['accent'] for b in renderer.scene.boxes)   # the connected one
 
 
+def test_bluetooth_headings_are_not_behind_a_button(renderer):
+    renderer.draw(ctx(menu_state=MenuState.BT_LIST,
+                      bt_paired_devices=[BluetoothDevice('AA', 'Koptelefoon', True, True)],
+                      bt_discovered_devices=[BluetoothDevice('BB', 'Speaker')]))
+    buttons = [r for key, r in renderer.menu_button_rects.items() if key.startswith('bt_')]
+    headings = [l for l in renderer.scene.labels if l.text in ('Paired', 'Found')]
+    assert len(buttons) == 2 and len(headings) == 2
+    for heading in headings:
+        assert all(abs(heading.x - r.center[0]) >= (r.width + heading.size) / 2 for r in buttons)
+
+
 def test_no_internet_settings_button_is_tappable(renderer):
     renderer.draw(ctx(items=[], has_network=False))
     x, y, w, h = renderer.settings_button_rect

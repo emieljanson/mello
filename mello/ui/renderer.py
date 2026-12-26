@@ -711,7 +711,9 @@ class Renderer:
                 button(rect, label, color)
                 self.menu_button_rects[btn_id] = rect
             elif kind == 'header':
-                scene.labels.append(self._label(item[1], (x, CAROUSEL_CENTER_Y), FONT_SMALL, COLORS['text_muted']))
+                # Just above the next button, whose top is H past its x
+                middle = x + H - self._ITEM_HEIGHTS['header'] // 2
+                scene.labels.append(self._label(item[1], (middle, CAROUSEL_CENTER_Y), FONT_SMALL, COLORS['text_muted']))
             elif kind == 'text':
                 scene.labels.append(self._label(item[1], (x, CAROUSEL_CENTER_Y), FONT_MEDIUM, COLORS['text_secondary']))
             elif kind == 'qr':
