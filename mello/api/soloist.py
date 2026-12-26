@@ -1254,7 +1254,12 @@ class SoloistAPI:
                 self._end_positioning()
                 if (self.play(context, skip_to_uri=last, paused=False, native=True) is True
                         and self._item_uri() == last):
-                    self._transport('skip_next')
+                    if self._upcoming():
+                        self._transport('skip_next')
+                    elif order:
+                        # Past the end Spotify picks something of its own
+                        # (seen on the device: an unrelated podcast).
+                        self._play_direct(context, order, 0, False, epoch, complete and _never_changes(context))
                 # Not there either (an episode Spotify no longer lists in its
                 # show): go on where Spotify starts, without missing that one.
 
@@ -1356,6 +1361,10 @@ class SoloistAPI:
 
         Returns (order, complete, queue as read just now).
         """
+        if _is_show(uri):
+            # Without repeat a show's queue stops at its last episode, and is
+            # empty there: no way to tell what comes after it.
+            self.set_repeat_context(True)
         with self._state_lock:
             current = self._item_uri_unlocked()
         upcoming = self._upcoming_items()

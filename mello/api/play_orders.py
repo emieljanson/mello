@@ -33,6 +33,10 @@ def playable(uri) -> bool:
     return isinstance(uri, str) and uri.startswith(('spotify:track:', 'spotify:episode:'))
 
 
+def _is_show(context_uri: str) -> bool:
+    return context_uri.startswith('spotify:show:')
+
+
 class PlayOrders:
     """Track orders per context URI, saved to a JSON file."""
 
@@ -55,8 +59,10 @@ class PlayOrders:
                 for entry in self._orders.values():
                     # Orders saved before placeholders were filtered out.
                     entry['items'] = [u for u in entry['items'] if playable(u)]
-                for context, entry in self._orders.items():
-                    entry['items'] = _once_each(context, entry['items'])
+                # A show's order from before whole rounds were read may have
+                # episodes in the wrong place: read it again.
+                self._orders = {k: v for k, v in self._orders.items()
+                                if not _is_show(k) or v.get('rounds')}
         except (OSError, ValueError) as e:
             logger.warning(f'Play orders unreadable, starting empty: {e}')
 
@@ -108,7 +114,8 @@ class PlayOrders:
             kept_names.update(names or {})
             kept_names = {k: v for k, v in kept_names.items() if k in set(items)}
             self._orders[context_uri] = {'items': list(items), 'complete': complete,
-                                         'learned_at': self._clock(), 'names': kept_names}
+                                         'learned_at': self._clock(), 'names': kept_names,
+                                         'rounds': True}
             self._save()
         logger.info(f'Play order learned: {context_uri[:50]} ({len(items)} items'
                     f'{"" if complete else ", part of it"})')
@@ -165,7 +172,7 @@ def _once_each(context_uri: str, items: List[str]) -> List[str]:
     Without this the saved order of a show grew by a whole round at every
     reading (seen: 29 episodes saved as 401). Playlists may hold a song twice.
     """
-    return list(dict.fromkeys(items)) if context_uri.startswith('spotify:show:') else list(items)
+    return list(dict.fromkeys(items)) if _is_show(context_uri) else list(items)
 
 
 def _join(old: List[str], new: List[str]) -> List[str]:

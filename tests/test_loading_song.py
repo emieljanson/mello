@@ -298,7 +298,7 @@ def test_next_at_the_last_known_episode_moves_on_one_not_two():
     store.put(SHOW, EPISODES[:3], complete=False)
     api._play_direct(SHOW, EPISODES[:3], 2, False, api._play_epoch, False)
     assert api.next() is True
-    assert wait_until(lambda: daemon.plays[-1] == SHOW and daemon.item == EPISODES[3])
+    assert wait_until(lambda: SHOW in daemon.plays and daemon.item == EPISODES[3])
     time.sleep(module._STEP_SETTLE_S + 0.3)
     assert daemon.item == EPISODES[3]
 
@@ -318,7 +318,7 @@ def test_an_episode_the_show_no_longer_lists_is_followed_by_one_not_two(monkeypa
 
 def test_a_show_goes_round_after_its_last_episode():
     from test_direct_play import EPISODES, SHOW, wait_until
-    api, daemon, store = setup(contexts={SHOW: EPISODES * 3})
+    api, daemon, store = setup()
     store.put(SHOW, EPISODES, complete=False)
     api._play_direct(SHOW, EPISODES, 5, False, api._play_epoch, False)
     api.next()

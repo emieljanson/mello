@@ -25,6 +25,7 @@ PLAYLIST = 'spotify:playlist:p1'
 SHOW = 'spotify:show:s1'
 TRACKS = [f'spotify:track:t{n}' for n in range(1, 7)]
 EPISODES = [f'spotify:episode:e{n}' for n in range(1, 7)]
+FOREIGN = 'spotify:episode:unrelated'
 DURATION = 180000
 
 
@@ -111,7 +112,9 @@ class Daemon:
         elif command in ('skip_next', 'skip_prev'):
             tracks = self.tracks()
             step = 1 if command == 'skip_next' else -1
-            self.item = tracks[(tracks.index(self.item) + step) % len(tracks)]
+            i = tracks.index(self.item) + step
+            # Past the end without repeat Spotify picks something of its own.
+            self.item = FOREIGN if i == len(tracks) and self.repeat == 'off' else tracks[i % len(tracks)]
             api._handle_event(self.snapshot())
         elif command == 'set_repeat_track':
             self.repeat = 'track' if message['enabled'] else 'off'
@@ -172,12 +175,45 @@ def test_parts_of_a_long_album_are_joined():
     assert store.get(ALBUM) == t
 
 
-def test_a_show_that_goes_round_is_saved_once(tmp_path):
-    """29 episodes of Het Klokhuis were saved as 401, a round more each time."""
+def test_a_show_order_of_before_is_read_again(tmp_path):
     path = tmp_path / 'play_orders.json'
-    e = EPISODES
-    path.write_text(json.dumps({SHOW: {'items': e * 5, 'complete': False, 'learned_at': 1}}))
+    entry = {'items': EPISODES, 'complete': False, 'learned_at': 1}
+    path.write_text(json.dumps({SHOW: entry, ALBUM: entry}))
     store = PlayOrders(path)
+    assert store.get(SHOW) is None and store.get(ALBUM) == EPISODES
+    store.put(SHOW, EPISODES, complete=False)
+    assert PlayOrders(path).get(SHOW) == EPISODES
+
+
+@pytest.mark.parametrize('starts_at', [0, 3, 5])
+@pytest.mark.parametrize('at', range(6))
+def test_next_through_a_show_wherever_spotify_starts_it(starts_at, at):
+    api, daemon, store = setup(show_starts_at=starts_at)
+    assert api.play(SHOW, skip_to_uri=EPISODES[at]) is True       # order not known yet
+    assert sorted(store.get(SHOW)) == EPISODES
+    api.next()
+    assert wait_until(lambda: daemon.item == EPISODES[(at + 1) % 6] and not api._positioning_uri)
+    time.sleep(0.2)
+    assert daemon.item == EPISODES[(at + 1) % 6]
+
+
+def test_next_after_the_last_episode_never_starts_something_else():
+    """No queue to read: an unrelated podcast played as Het Klokhuis."""
+    api, daemon, store = setup(show_starts_at=5)
+    daemon.refuse = {'set_repeat_context'}
+    store.put(SHOW, EPISODES, complete=False)
+    api._play_direct(SHOW, EPISODES, 5, False, api._play_epoch, False)
+    api.next()
+    assert wait_until(lambda: daemon.plays[-1] == EPISODES[0])
+    time.sleep(0.2)
+    assert daemon.item == EPISODES[0]
+
+
+def test_a_show_that_goes_round_is_saved_once():
+    """29 episodes of Het Klokhuis were saved as 401, a round more each time."""
+    e = EPISODES
+    store = PlayOrders(None)
+    store.put(SHOW, e * 5, complete=False)
     assert store.get(SHOW) == e
     store.put(SHOW, e[3:] + e[:3] + e, complete=False)
     assert store.get(SHOW) == e
@@ -188,7 +224,7 @@ def test_a_show_that_goes_round_is_saved_once(tmp_path):
 def test_a_whole_round_of_a_show_replaces_the_old_order():
     """A new episode (#28) was put after #16, where the old list happened to end."""
     old = EPISODES[3:5] + EPISODES[:3]                 # 4 5 1 2 3; 6 is new
-    api, daemon, store = setup(contexts={SHOW: EPISODES * 4})
+    api, daemon, store = setup()
     store.put(SHOW, old, complete=False)
     api._play_direct(SHOW, old, 4, False, api._play_epoch, False)
     api.next()                                         # after 3, the end of the old list
@@ -322,7 +358,7 @@ def test_starting_an_album_the_normal_way_turns_track_repeat_off():
     api.play(ALBUM, skip_to_uri=TRACKS[2])
     assert daemon.repeat == 'track'
     api.play(SHOW)                                    # a show, no saved episode
-    assert daemon.repeat == 'off'                     # otherwise episode 1 plays forever
+    assert daemon.repeat != 'track'                    # otherwise episode 1 plays forever
 
 
 # --- while it plays ------------------------------------------------------------
