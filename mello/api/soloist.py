@@ -211,8 +211,6 @@ class SoloistAPI:
         # stopped on is not where anybody was listening, so it is reported as
         # "paused on nothing" until the next play().
         self._abandoned_uri: Optional[str] = None
-        # The queue as last read: the current track and what follows it.
-        self._seen_queue: list = []
         # Bumped by abort_play(); a running play() notices and stops skipping.
         self._play_epoch = 0
         self._socket_open = False
@@ -802,7 +800,7 @@ class SoloistAPI:
                 # Looping makes the queue show the whole round of a short
                 # album (the app switches it on after the start anyway).
                 self.set_repeat_context(True)
-            order, complete = self._learn_now(uri)
+            order, complete, _ = self._learn_now(uri)
             if skip_to_uri in order or _is_show(uri):
                 # Straight to the saved track. For a show that starts past it
                 # (Spotify picks the starting episode), the saved episode is
@@ -1224,8 +1222,7 @@ class SoloistAPI:
             # Start it paused-ish: it begins wherever Spotify starts it.
             if self._play_context(context, None, True, epoch, learn=False) is not True:
                 return
-            order, complete = self._learn_now(context)
-            seen = self._seen_queue
+            order, complete, seen = self._learn_now(context)
             follows = seen[seen.index(last) + 1] if last in seen[:-1] else None
             if last in order and order.index(last) + 1 < len(order):
                 index = order.index(last) + 1
@@ -1338,16 +1335,19 @@ class SoloistAPI:
         return self._direct
 
     def _learn_now(self, uri: str):
-        """Read the order of `uri`, which plays the normal way right now."""
+        """Read the order of `uri`, which plays the normal way right now.
+
+        Returns (order, complete, queue as read just now).
+        """
         with self._state_lock:
             current = self._item_uri_unlocked()
         upcoming = self._upcoming_items()
         if not current or not upcoming:
             logger.info(f'Play order not learned: no queue for {uri[:50]}')
             entry = self.play_orders.entry(uri)
-            return (entry[0], entry[1]) if entry else ([], False)
+            return (entry[0], entry[1], []) if entry else ([], False, [])
         uris = [u for u, _ in upcoming]
-        self._seen_queue = [current] + uris
+        seen = [current] + uris
         order, complete = one_round(current, uris)
         complete = complete and _never_changes(uri)
         names = {u: n for u, n in upcoming if n}
@@ -1356,7 +1356,7 @@ class SoloistAPI:
                 names.setdefault(current, _name(self._item))
         self.play_orders.put(uri, order, complete, names)
         entry = self.play_orders.entry(uri)
-        return (entry[0], entry[1]) if entry else (order, complete)
+        return (entry[0], entry[1], seen) if entry else (order, complete, seen)
 
     def _learn_order_later(self, uri: str):
         """Read the order of `uri` as soon as it plays (in the background)."""

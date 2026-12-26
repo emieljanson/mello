@@ -862,6 +862,7 @@ class BluetoothManager:
 
         # Skip if already connected (poll will pick it up)
         if 'Connected: yes' in self._get_device_info(dev.mac):
+            self._reconnect_postponed = 0
             return
 
         # Looking for a headphone that is off takes ~6 s, in which the wifi

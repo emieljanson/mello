@@ -180,7 +180,7 @@ def test_a_show_that_goes_round_is_saved_once(tmp_path):
     store = PlayOrders(path)
     assert store.get(SHOW) == e
     store.put(SHOW, e[3:] + e[:3] + e, complete=False)
-    assert sorted(store.get(SHOW)) == sorted(e) and len(store.get(SHOW)) == len(e)
+    assert store.get(SHOW) == e
     store.put(PLAYLIST, [TRACKS[0], TRACKS[1], TRACKS[0]])
     assert store.get(PLAYLIST) == [TRACKS[0], TRACKS[1], TRACKS[0]]   # a song may be in there twice
 
