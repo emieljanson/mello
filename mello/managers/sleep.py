@@ -32,7 +32,7 @@ class SleepManager:
         self.is_sleeping = False
         self.sleep_enabled = True
         self.sleep_disabled_reason: Optional[str] = None
-        self.last_activity = time.time()
+        self.last_activity = time.monotonic()
         self.backlight_path = self._detect_backlight()
         self.drm_dpms_path = self._detect_drm_connector()
         self._saved_governor: Optional[str] = None
@@ -99,7 +99,7 @@ class SleepManager:
     
     def reset_timer(self):
         """Reset the sleep timer (called on user activity or playback)."""
-        self.last_activity = time.time()
+        self.last_activity = time.monotonic()
         if self.is_sleeping:
             self.wake_up()
 
@@ -134,10 +134,10 @@ class SleepManager:
             return True
         
         if is_playing:
-            self.last_activity = time.time()
+            self.last_activity = time.monotonic()
             return False
         
-        if time.time() - self.last_activity >= SLEEP_TIMEOUT:
+        if time.monotonic() - self.last_activity >= SLEEP_TIMEOUT:
             self.enter_sleep()
             return True
         
@@ -150,7 +150,7 @@ class SleepManager:
         
         logger.info(f'Entering sleep mode... diag_before={self._display_diag()}')
         self.is_sleeping = True
-        self._sleep_started_at = time.time()
+        self._sleep_started_at = time.monotonic()
         self._set_display(False)
         self._set_low_power_cpu(True)
         self._set_led(False)
@@ -161,11 +161,11 @@ class SleepManager:
         if not self.is_sleeping:
             return
         
-        slept_for = time.time() - self._sleep_started_at if self._sleep_started_at else None
+        slept_for = time.monotonic() - self._sleep_started_at if self._sleep_started_at else None
         slept_text = f'{slept_for:.1f}s' if slept_for is not None else 'unknown'
         logger.info(f'Waking up... reason={reason}, slept_for={slept_text}, diag_before={self._display_diag()}')
         self.is_sleeping = False
-        self.last_activity = time.time()
+        self.last_activity = time.monotonic()
         self._set_led(True)
         self._set_low_power_cpu(False)
         self._set_display(True)

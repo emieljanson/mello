@@ -153,9 +153,9 @@ class PlaybackController:
             return
         if not now_playing.playing and not force:
             return
-        if not force and time.time() - self.last_progress_save <= PROGRESS_SAVE_INTERVAL:
+        if not force and time.monotonic() - self.last_progress_save <= PROGRESS_SAVE_INTERVAL:
             return
-        self.last_progress_save = time.time()
+        self.last_progress_save = time.monotonic()
         # Capture one coherent snapshot from now_playing to avoid mixing
         # context from one source with track/position from another async fetch.
         run_async(
@@ -341,7 +341,7 @@ class PlaybackController:
 
     def _emit_toast(self, message: str, cooldown_s: float = 6.0):
         """Emit toast with small cooldown to prevent spam loops."""
-        now = time.time()
+        now = time.monotonic()
         if message == self._last_toast_message and (now - self._last_toast_at) < cooldown_s:
             logger.info(f'TOAST suppressed (cooldown): "{message}"')
             return
@@ -351,7 +351,7 @@ class PlaybackController:
 
     def _send_transport(self, command: str):
         """Send pause/resume with small cooldown to avoid burst spam."""
-        now = time.time()
+        now = time.monotonic()
         next_allowed = self._transport_next_allowed.get(command, 0.0)
         if now < next_allowed:
             logger.info(f'{command} suppressed by cooldown ({next_allowed - now:.2f}s)')
@@ -373,10 +373,10 @@ class PlaybackController:
 
     def _set_pause_override(self, reason: str, hold_s: float = 1.2):
         """Keep pause intent active briefly to absorb status/API lag."""
-        self._pause_override_until = max(self._pause_override_until, time.time() + hold_s)
+        self._pause_override_until = max(self._pause_override_until, time.monotonic() + hold_s)
         logger.info(
             f'pause_intent_on | reason={reason} | hold_s={hold_s:.1f} | '
-            f'until_in={max(0.0, self._pause_override_until - time.time()):.2f}s'
+            f'until_in={max(0.0, self._pause_override_until - time.monotonic()):.2f}s'
         )
 
     def _clear_pause_override(self, reason: str):
@@ -387,7 +387,7 @@ class PlaybackController:
 
     def _is_pause_override_active(self) -> bool:
         """True when pause override window is still active."""
-        return time.time() < self._pause_override_until
+        return time.monotonic() < self._pause_override_until
 
     def _enable_repeat_context_if_needed(self, uri: str, reason: str):
         """Loop albums/playlists so Spotify does not continue into suggestions."""

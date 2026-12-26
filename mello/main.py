@@ -73,7 +73,10 @@ def setup_logging():
     # Quiet down noisy libraries
     logging.getLogger('urllib3').setLevel(logging.WARNING)
     logging.getLogger('requests').setLevel(logging.WARNING)
-    logging.getLogger('websocket').setLevel(logging.WARNING)
+    # Its only errors are "connection refused/lost - goodbye", once a second for
+    # as long as a speaker has no Spotify code (~40k lines a day, which pushed
+    # out everything useful). Mello logs losing and regaining Soloist itself.
+    logging.getLogger('websocket').setLevel(logging.CRITICAL)
 
 
 def log_system_info(logger: logging.Logger):

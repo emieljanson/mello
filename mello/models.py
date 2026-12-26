@@ -128,7 +128,7 @@ class PlayState:
         """Set a pending play/pause action."""
         self.pending_action = action
         if action == 'play':
-            self.loading_since = time.time()
+            self.loading_since = time.monotonic()
         else:
             self.loading_since = None
     
@@ -140,7 +140,7 @@ class PlayState:
     def start_loading(self):
         """Start loading state (for navigation pause, play timer, etc.)."""
         if self.loading_since is None:
-            self.loading_since = time.time()
+            self.loading_since = time.monotonic()
     
     def stop_loading(self):
         """Stop loading state."""
@@ -151,7 +151,7 @@ class PlayState:
         """True if loading long enough to show spinner (200ms delay)."""
         if self.loading_since is None:
             return False
-        return time.time() - self.loading_since > self.SPINNER_DELAY
+        return time.monotonic() - self.loading_since > self.SPINNER_DELAY
     
     @property
     def should_show_loading(self) -> bool:
