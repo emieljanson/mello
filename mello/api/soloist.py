@@ -1394,7 +1394,15 @@ class SoloistAPI:
             return (self._direct is not direct or direct['hold'] or self._user_paused
                     or bool(self._pending_step) or not self._is_active)
 
-        self._wait_for(lambda: started() or not_wanted(), _DIRECT_TIMEOUT)
+        asked = time.time()
+        while time.time() - asked < _DIRECT_TIMEOUT:
+            if self._wait_for(lambda: started() or not_wanted(), min(0.25, _DIRECT_TIMEOUT)):
+                break
+            with self._state_lock:
+                if self._status == 'idle' and time.time() - max(asked, self._status_since) >= _IDLE_GRACE_S:
+                    # Accepted, and then nothing at all: a track that does not
+                    # exist here. (Without internet it keeps buffering.)
+                    return 'refused'
         with self._state_lock:
             if not_wanted():
                 return 'stop'
