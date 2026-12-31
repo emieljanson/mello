@@ -108,6 +108,17 @@ def test_a_chapter_that_is_not_available_is_passed_over(says_no, after):
     on(daemon, 7)
 
 
+def test_a_chapter_that_does_not_exist_is_passed_over_without_trying_it_twice(monkeypatch):
+    """Seen on the device: Soloist says OK, and then goes idle."""
+    monkeypatch.setattr(soloist_module, '_DIRECT_TIMEOUT', 5.0)
+    monkeypatch.setattr(soloist_module, '_IDLE_GRACE_S', 0.1)
+    api, daemon = start(at=3)
+    daemon.unavailable, daemon.says_no = {CHAPTERS[4]}, False
+    daemon.play_to_the_end()
+    on(daemon, 5, timeout=2.0)
+    assert [m.get('uri') for m in api.sent if m['command'] == 'play'].count(CHAPTERS[4]) == 1
+
+
 def test_no_internet_passes_over_no_chapter():
     api, daemon = start(at=3)
     daemon.offline = True
