@@ -165,6 +165,12 @@ def plays(api):
     return [m['uri'] for m in api.sent if m['command'] == 'play' and 'uri' in m]
 
 
+@pytest.fixture(autouse=True)
+def quick_rescue(monkeypatch):
+    monkeypatch.setattr(soloist_module, '_NEXT_GRACE_S', 0.3)
+    monkeypatch.setattr(soloist_module, '_RESCUE_WAITS', (0.1, 0.1, 0.2, 0.2))
+
+
 # --- the order -----------------------------------------------------------------
 
 def test_one_round_of_a_looping_queue():
