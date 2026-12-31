@@ -1744,5 +1744,10 @@ class SoloistAPI:
             return False
         return self._transport('set_repeat_context', enabled=enabled)
 
+    def forget_order(self, uri: str):
+        """The album was deleted: added again, its order is read again."""
+        if self.play_orders:
+            self.play_orders.forget(uri)
+
     def metrics_snapshot(self) -> dict:
         return {'suppressed': {}, 'failures': dict(self._failure_count)}

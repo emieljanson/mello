@@ -645,6 +645,13 @@ def test_unknown_album_uses_spotifys_own_skip():
     assert [m['command'] for m in api.sent if m['command'] != 'get_state'] == ['skip_next']
 
 
+def test_a_deleted_album_is_read_again():
+    api, daemon, store = setup()
+    store.put(ALBUM, TRACKS[:4])
+    api.forget_order(ALBUM)
+    assert store.get(ALBUM) is None
+
+
 def test_context_repeat_request_keeps_track_repeat_on():
     api, daemon, _ = playing()
     api.set_repeat_context(True)
