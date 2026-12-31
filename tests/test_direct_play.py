@@ -33,6 +33,8 @@ DURATION = 180000
 def quick(monkeypatch):
     monkeypatch.setattr(soloist_module, '_STEP_SETTLE_S', 0.05)
     monkeypatch.setattr(soloist_module, '_LEARN_WAIT', 1.0)
+    monkeypatch.setattr(soloist_module, '_QUEUE_RETRY_S', 0.02)
+    monkeypatch.setattr(soloist_module, '_QUEUE_SETTLE_S', 0.4)
 
 
 class Daemon:
@@ -53,6 +55,8 @@ class Daemon:
         self.placeholder = False   # Spotify's queue may hold non-playable entries
         self.queue = []            # added with add_to_queue
         self.refuse = set()        # commands Soloist rejects
+        self.steps = []            # what the queue is cut to at the next readings
+        self.never_whole = False
 
     def snapshot(self):
         event = playback_state(status=self.status, position_ms=self.position, repeat=self.repeat)
@@ -78,6 +82,8 @@ class Daemon:
             else:
                 coming = [self.item] * 10 if self.repeat != 'off' else []
             coming = coming[:self.queue_cap]
+            if self.steps:
+                coming = coming[:self.steps[0] if self.never_whole else self.steps.pop(0)]
             upcoming = [{'uid': u, 'source': 'context', 'item': entity(u, f'Name {u}')} for u in coming]
             upcoming = [{'uid': f'q{n}', 'source': 'queue', 'item': entity(u, f'Name {u}')}
                         for n, u in enumerate(self.queue)] + upcoming
@@ -93,6 +99,7 @@ class Daemon:
                 time.sleep(self.context_delay)
             self.status, self.position = 'playing', 1000
             if uri in self.contexts:
+                self.steps = [3, 3, 10]    # as seen on the device
                 self.context = uri
                 self.item = self.contexts[uri][self.show_starts_at if uri == SHOW else 0]
             else:
@@ -165,6 +172,27 @@ def test_one_round_of_a_looping_queue():
     assert one_round('b', ['c', 'd']) == (['b', 'c', 'd'], False)    # only the next part
 
 
+@pytest.mark.parametrize('stale', range(2, 13))
+@pytest.mark.parametrize('rounds', [1, 3])
+def test_a_queue_that_is_not_of_this_track_is_no_round(stale, rounds):
+    """Track 5 with the queue of track 1 looked like an album of four tracks."""
+    album = [f't{n}' for n in range(1, 13)]
+    queue = album[1:] + album * (rounds - 1) + album[:2]
+    assert one_round(f't{stale}', queue) is None
+    # The first step of the queue comes 7 ms before the news of track 1.
+    assert (one_round(f't{stale}', album[1:4]) or (None, False))[1] is False
+    assert one_round('t1', queue) == (album, True)
+
+
+def test_a_song_that_is_in_the_list_twice_does_not_end_the_round():
+    songs = ['a', 'b', 'a', 'c']
+    assert one_round('a', ['b', 'a', 'c'] + songs * 2) == (songs, True)
+
+
+def test_a_song_put_in_between_is_not_part_of_the_album():
+    assert one_round('other', ['b', 'c', 'a', 'b', 'c', 'a']) is None
+
+
 def test_parts_of_a_long_album_are_joined():
     store = PlayOrders(None)
     t = TRACKS
@@ -178,9 +206,10 @@ def test_parts_of_a_long_album_are_joined():
 def test_a_show_order_of_before_is_read_again(tmp_path):
     path = tmp_path / 'play_orders.json'
     entry = {'items': EPISODES, 'complete': False, 'learned_at': 1}
-    path.write_text(json.dumps({SHOW: entry, ALBUM: entry}))
+    long = {**entry, 'items': [f'spotify:track:x{n}' for n in range(80)]}
+    path.write_text(json.dumps({SHOW: entry, ALBUM: long}))
     store = PlayOrders(path)
-    assert store.get(SHOW) is None and store.get(ALBUM) == EPISODES
+    assert store.get(SHOW) is None and store.get(ALBUM) == long['items']
     store.put(SHOW, EPISODES, complete=False)
     assert PlayOrders(path).get(SHOW) == EPISODES
 
@@ -190,7 +219,7 @@ def test_a_show_order_of_before_is_read_again(tmp_path):
 def test_next_through_a_show_wherever_spotify_starts_it(starts_at, at):
     api, daemon, store = setup(show_starts_at=starts_at)
     assert api.play(SHOW, skip_to_uri=EPISODES[at]) is True       # order not known yet
-    assert sorted(store.get(SHOW)) == EPISODES
+    assert wait_until(lambda: sorted(store.get(SHOW) or []) == EPISODES)
     api.next()
     assert wait_until(lambda: daemon.item == EPISODES[(at + 1) % 6] and not api._positioning_uri)
     time.sleep(0.2)
@@ -307,6 +336,102 @@ def test_show_starting_past_the_saved_episode_still_plays_the_saved_episode():
     api, daemon, store = setup(show_starts_at=4)       # Spotify picks episode 5
     assert api.play(SHOW, skip_to_uri=EPISODES[1], paused=True) is True
     assert daemon.plays == [SHOW, EPISODES[1]]
+
+
+def album_restarted_while_track_5_is_still_the_last_one_heard_of():
+    album = [f'spotify:track:c{n}' for n in range(1, 21)]
+    api, daemon, store = setup(contexts={ALBUM: album})
+    daemon.context, daemon.item, daemon.repeat = ALBUM, album[4], 'context'
+    api._handle_event(daemon.snapshot())
+    daemon.item = album[0]                             # its news has not arrived yet
+    return api, daemon, store, album
+
+
+def test_order_read_while_the_album_restarts_is_the_whole_album():
+    """A user's audiobook played four chapters round and round."""
+    api, daemon, store, album = album_restarted_while_track_5_is_still_the_last_one_heard_of()
+    api._learn_now(ALBUM)
+    assert store.entry(ALBUM)[:2] == (album, True)
+
+
+def test_order_is_not_saved_when_track_and_queue_never_agree(monkeypatch):
+    monkeypatch.setattr(soloist_module, '_SNAPSHOT_TIMEOUT', 0.01)
+    api, daemon, store, album = album_restarted_while_track_5_is_still_the_last_one_heard_of()
+    daemon.snapshot = lambda: False
+    api._learn_now(ALBUM)
+    assert store.get(ALBUM) is None
+
+
+@pytest.mark.parametrize('context,items', [(ALBUM, TRACKS), (PLAYLIST, TRACKS), (SHOW, EPISODES)])
+@pytest.mark.parametrize('resume', [False, True])
+def test_the_first_steps_of_the_queue_are_not_the_whole_list(context, items, resume):
+    """Seen on the device: 3 tracks, then 10, then all. Saved were 1 + 3 = 4."""
+    api, daemon, store = setup()
+    api.play(context, skip_to_uri=items[2] if resume else None)
+    assert wait_until(lambda: store.get(context) is not None)
+    assert store.get(context) == items
+
+
+@pytest.mark.parametrize('early', [TRACKS[1:4] + TRACKS[:4] + TRACKS[:3], TRACKS[1:4] + TRACKS[:4] * 5])
+def test_a_queue_that_goes_round_too_soon_for_a_moment_is_not_the_whole_list(early):
+    """Seen on the device: for 0.06 s a playlist of 10 went round after 4."""
+    api, daemon, store = setup()
+    whole = api._upcoming_items
+    readings = [[(u, u) for u in early]] * (3 if len(early) == 10 else 1)
+    api._upcoming_items = lambda: readings.pop(0) if readings else whole()
+    api.play(PLAYLIST)
+    assert wait_until(lambda: store.get(PLAYLIST) is not None)
+    assert store.get(PLAYLIST) == TRACKS
+
+
+def test_a_first_step_that_keeps_going_round_is_not_saved():
+    api, daemon, store = setup()
+    api._upcoming_items = lambda: [(u, u) for u in TRACKS[1:4] + TRACKS[:4] + TRACKS[:3]]
+    api.play(ALBUM)
+    time.sleep(1.0)
+    assert store.get(ALBUM) is None
+
+
+def test_a_queue_that_never_becomes_whole_is_not_saved():
+    api, daemon, store = setup()
+    daemon.never_whole = True
+    store.put(ALBUM, TRACKS)
+    api.play(ALBUM)
+    time.sleep(1.0)
+    assert store.get(ALBUM) == TRACKS                  # what was known stays
+    store.forget(ALBUM)
+    api.play(ALBUM)
+    time.sleep(1.0)
+    assert store.get(ALBUM) is None
+
+
+def test_a_part_never_replaces_a_whole_album():
+    store = PlayOrders(None)
+    store.put(ALBUM, TRACKS)
+    store.put(ALBUM, TRACKS[:4], complete=False)
+    assert store.entry(ALBUM)[:2] == (TRACKS, True)
+
+
+def test_four_tracks_saved_as_a_part_are_read_again(tmp_path):
+    path = tmp_path / 'play_orders.json'
+    four = {'items': TRACKS[:4], 'complete': False, 'learned_at': time.time(), 'rounds': True}
+    show = {**four, 'items': EPISODES[:4]}
+    path.write_text(json.dumps({ALBUM: four, SHOW: show, PLAYLIST: four}))
+    api, daemon, store = setup(store=PlayOrders(path))
+    for context, items in ((ALBUM, TRACKS), (SHOW, EPISODES), (PLAYLIST, TRACKS)):
+        assert store.get(context) is None
+        assert api.play(context, skip_to_uri=items[1]) is True
+        assert PlayOrders(path).get(context) == items
+
+
+def test_whole_albums_saved_before_the_check_are_read_again(tmp_path):
+    path = tmp_path / 'play_orders.json'
+    old = {'items': [TRACKS[4], *TRACKS[1:4]], 'complete': True, 'learned_at': 1, 'rounds': True}
+    path.write_text(json.dumps({ALBUM: old, 'spotify:album:long': {**old, 'items': TRACKS * 13, 'complete': False}}))
+    api, daemon, store = setup(store=PlayOrders(path))
+    assert store.get(ALBUM) is None and store.get('spotify:album:long')
+    assert api.play(ALBUM, skip_to_uri=TRACKS[2]) is True
+    assert PlayOrders(path).get(ALBUM) == TRACKS       # and this one stays
 
 
 def test_start_without_saved_track_learns_in_the_background():
@@ -730,7 +855,7 @@ def test_placeholders_in_spotifys_queue_are_not_learned_as_tracks(tmp_path):
 
     path = tmp_path / 'play_orders.json'
     path.write_text(json.dumps({ALBUM: {'items': [TRACKS[0], 'spotify:meta:node_rules_placeholder'],
-                                        'complete': False, 'learned_at': time.time()}}))
+                                        'complete': False, 'learned_at': time.time(), 'checked': True}}))
     assert PlayOrders(path).get(ALBUM) == [TRACKS[0]]
 
 
