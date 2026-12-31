@@ -33,6 +33,8 @@ DURATION = 180000
 def quick(monkeypatch):
     monkeypatch.setattr(soloist_module, '_STEP_SETTLE_S', 0.05)
     monkeypatch.setattr(soloist_module, '_LEARN_WAIT', 1.0)
+    monkeypatch.setattr(soloist_module, '_NEXT_GRACE_S', 0.3)
+    monkeypatch.setattr(soloist_module, '_RESCUE_WAITS', (0.1, 0.1, 0.2, 0.2))
 
 
 class Daemon:
@@ -178,6 +180,10 @@ def test_a_queue_that_is_not_of_this_track_is_no_round(stale, rounds):
 def test_a_song_that_is_in_the_list_twice_does_not_end_the_round():
     songs = ['a', 'b', 'a', 'c']
     assert one_round('a', ['b', 'a', 'c'] + songs * 2) == (songs, True)
+
+
+def test_a_song_put_in_between_is_not_part_of_the_album():
+    assert one_round('other', ['b', 'c', 'a', 'b', 'c', 'a']) is None
 
 
 def test_parts_of_a_long_album_are_joined():

@@ -64,11 +64,13 @@ class PlayOrders:
                 self._orders = {k: v for k, v in self._orders.items()
                                 if not _is_show(k) or v.get('rounds')}
                 # A whole album saved before the queue was checked against its
-                # track may miss most of it: read it again. (A part of a long
-                # audiobook is kept: finding the place in it again is slow.)
-                self._orders = {k: v for k, v in self._orders.items()
-                                if not (k.startswith('spotify:album:') and v.get('complete'))
-                                or v.get('checked')}
+                # track may miss most of it: read it again at the next play. It
+                # is kept until then to know which album a track playing on its
+                # own belongs to. (A part of a long audiobook stays in use:
+                # finding the place in it again is slow.)
+                for k, v in self._orders.items():
+                    if k.startswith('spotify:album:') and v.get('complete') and not v.get('checked'):
+                        v['complete'], v['unchecked'] = False, True
         except (OSError, ValueError) as e:
             logger.warning(f'Play orders unreadable, starting empty: {e}')
 
@@ -91,7 +93,7 @@ class PlayOrders:
         """(items, complete, learned_at): complete means the whole album, looping round."""
         with self._lock:
             entry = self._orders.get(context_uri)
-            if not entry or not entry.get('items'):
+            if not entry or not entry.get('items') or entry.get('unchecked'):
                 return None
             if self.max_age is not None and self._clock() - entry.get('learned_at', 0) > self.max_age:
                 return None
@@ -113,7 +115,7 @@ class PlayOrders:
             return
         with self._lock:
             old = self._orders.get(context_uri)
-            if not complete and not whole_round and old and not old.get('complete'):
+            if not complete and not whole_round and old and not old.get('complete') and not old.get('unchecked'):
                 items = _join(old['items'], list(items))
             items = _once_each(context_uri, items)
             kept_names = dict((old or {}).get('names') or {})
@@ -138,6 +140,12 @@ class PlayOrders:
                 return None
             return best[0], list(best[1]['items']), bool(best[1].get('complete'))
 
+    def is_wrong(self, context_uri: str, track_uri: str) -> bool:
+        """True when a track of an album is missing from what was saved as all of it."""
+        with self._lock:
+            entry = self._orders.get(context_uri)
+            return bool(entry and entry.get('complete') and track_uri not in entry['items'])
+
     def forget(self, context_uri: str):
         with self._lock:
             if self._orders.pop(context_uri, None) is not None:
@@ -159,6 +167,8 @@ def one_round(current: str, upcoming: List[str]) -> Optional[Tuple[List[str], bo
     """
     rounds = [i for i, uri in enumerate(upcoming) if uri == current]
     if not rounds:
+        if any(upcoming[p:] == upcoming[:-p] for p in range(1, len(upcoming) - 1)):
+            return None   # goes round without it: a song somebody put in between
         return [current] + list(upcoming), False
     for i in rounds:
         again = upcoming[i + 1:]
