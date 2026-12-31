@@ -204,6 +204,7 @@ class SoloistAPI:
         # (track, album) of the direct play that just ended, see _shown_context_unlocked.
         self._left_direct: Optional[tuple] = None
         self._learn_epoch = 0
+        self._reread: set = set()   # albums whose saved order proved wrong, this run
         self._queue_lock = threading.Lock()   # one get_queue at a time
         self._end_timer: Optional[threading.Timer] = None
         # Tracks Mello put in Spotify's queue that have not played yet: uri -> when.
@@ -360,6 +361,7 @@ class SoloistAPI:
         advance = None
         skip_stale = False
         need_snapshot = False
+        reread = None
 
         if event_type in ('command_result', 'error'):
             self._deliver_reply(event)
@@ -404,6 +406,7 @@ class SoloistAPI:
                 self._repeat = (event.get('options') or {}).get('repeat') or 'off'
                 skip_stale = self._skip_stale_queued_unlocked()
                 advance = None if skip_stale else self._direct_follow_unlocked()
+                reread = self._wrong_order_unlocked()
                 need_snapshot = self._arm_end_timer_unlocked()
             elif event_type == 'playback_changed':
                 self._set_status(event.get('status'))
@@ -438,6 +441,9 @@ class SoloistAPI:
             self._play_next_direct(*advance)
         elif need_snapshot:
             self._request_snapshot()
+        if reread:
+            logger.warning(f'Play order of {reread[:50]} misses the track playing now, reading it again')
+            self._learn_order_later(reread)
         if self._reset_track_repeat:
             self._reset_track_repeat = False
             self._send('set_repeat_track', enabled=False)
@@ -1458,6 +1464,16 @@ class SoloistAPI:
             return False
         with self._state_lock:
             return self._item_uri_unlocked() == track and self._is_playing_context(uri)
+
+    def _wrong_order_unlocked(self) -> Optional[str]:
+        """The album playing the normal way, when a track of it is missing from its saved order."""
+        context, item = (self._context or {}).get('uri'), self._item_uri_unlocked()
+        if (self._direct or not self.play_orders or not self._is_active or not context or not item
+                or not _never_changes(context) or context in self._reread or item in self._mello_queued
+                or self._status != 'playing' or not self.play_orders.is_wrong(context, item)):
+            return None
+        self._reread.add(context)
+        return context
 
     def _learn_order_later(self, uri: str):
         """Read the order of `uri` as soon as it plays (in the background)."""
