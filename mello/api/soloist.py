@@ -1434,8 +1434,10 @@ class SoloistAPI:
                        and (_is_show(uri) or one_round(current, uris) is not None))
             last = (current, uris)
             same = self._still_on(uri, current)
-            if current and same and steady and (
-                    settled or (_whole_queue(uri, current, uris) and (late or len(uris) > _QUEUE_BROADCAST_CAP))):
+            # A round this short is a first step going round: a whole queue
+            # fills up to 80, also for an album of 5 (seen on the device).
+            whole = len(uris) > _QUEUE_BROADCAST_CAP and _whole_queue(uri, current, uris)
+            if current and same and steady and (settled or whole):
                 return current, upcoming
             if late:
                 break
