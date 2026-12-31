@@ -165,6 +165,21 @@ def test_one_round_of_a_looping_queue():
     assert one_round('b', ['c', 'd']) == (['b', 'c', 'd'], False)    # only the next part
 
 
+@pytest.mark.parametrize('stale', range(2, 13))
+@pytest.mark.parametrize('rounds', [1, 3])
+def test_a_queue_that_is_not_of_this_track_is_no_round(stale, rounds):
+    """Track 5 with the queue of track 1 looked like an album of four tracks."""
+    album = [f't{n}' for n in range(1, 13)]
+    queue = album[1:] + album * (rounds - 1) + album[:1]
+    assert one_round(f't{stale}', queue) is None
+    assert one_round('t1', queue) == (album, True)
+
+
+def test_a_song_that_is_in_the_list_twice_does_not_end_the_round():
+    songs = ['a', 'b', 'a', 'c']
+    assert one_round('a', ['b', 'a', 'c'] + songs * 2) == (songs, True)
+
+
 def test_parts_of_a_long_album_are_joined():
     store = PlayOrders(None)
     t = TRACKS
@@ -307,6 +322,48 @@ def test_show_starting_past_the_saved_episode_still_plays_the_saved_episode():
     api, daemon, store = setup(show_starts_at=4)       # Spotify picks episode 5
     assert api.play(SHOW, skip_to_uri=EPISODES[1], paused=True) is True
     assert daemon.plays == [SHOW, EPISODES[1]]
+
+
+def album_restarted_while_track_5_is_still_the_last_one_heard_of():
+    album = [f'spotify:track:c{n}' for n in range(1, 21)]
+    api, daemon, store = setup(contexts={ALBUM: album})
+    daemon.context, daemon.item, daemon.repeat = ALBUM, album[4], 'context'
+    api._handle_event(daemon.snapshot())
+    daemon.item = album[0]                             # its news has not arrived yet
+    return api, daemon, store, album
+
+
+def test_order_read_while_the_album_restarts_is_the_whole_album():
+    """A user's audiobook played four chapters round and round."""
+    api, daemon, store, album = album_restarted_while_track_5_is_still_the_last_one_heard_of()
+    api._learn_now(ALBUM)
+    assert store.entry(ALBUM)[:2] == (album, True)
+
+
+def test_order_is_not_saved_when_track_and_queue_never_agree(monkeypatch):
+    monkeypatch.setattr(soloist_module, '_LEARN_RETRY_S', 0.01)
+    monkeypatch.setattr(soloist_module, '_SNAPSHOT_TIMEOUT', 0.01)
+    api, daemon, store, album = album_restarted_while_track_5_is_still_the_last_one_heard_of()
+    daemon.snapshot = lambda: False
+    api._learn_now(ALBUM)
+    assert store.get(ALBUM) is None
+
+
+def test_whole_albums_saved_before_the_check_are_read_again(tmp_path):
+    path = tmp_path / 'play_orders.json'
+    old = {'items': [TRACKS[4], *TRACKS[1:4]], 'complete': True, 'learned_at': 1, 'rounds': True}
+    path.write_text(json.dumps({ALBUM: old, 'spotify:album:long': {**old, 'complete': False}}))
+    api, daemon, store = setup(store=PlayOrders(path))
+    assert store.get(ALBUM) is None and store.get('spotify:album:long')
+    assert api.play(ALBUM, skip_to_uri=TRACKS[2]) is True
+    assert PlayOrders(path).get(ALBUM) == TRACKS       # and this one stays
+
+
+def test_a_deleted_album_is_read_again():
+    api, daemon, store = setup()
+    store.put(ALBUM, TRACKS[:4])
+    api.forget_order(ALBUM)
+    assert store.get(ALBUM) is None
 
 
 def test_start_without_saved_track_learns_in_the_background():

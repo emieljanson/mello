@@ -15,7 +15,7 @@ import json
 import logging
 import threading
 import time
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
 
 
 from .play_orders import PlayOrders, one_round, playable, show_round
@@ -73,6 +73,11 @@ _END_MARGIN_MS = 2500
 # After a fresh start (no saved track), how long to wait for the album to
 # play before reading its order.
 _LEARN_WAIT = 6.0
+# The order is only right when the track and the queue were read at the same
+# moment; try this often, this far apart, before leaving it for another time.
+_LEARN_TRIES = 4
+_LEARN_RETRY_S = 0.3
+_SNAPSHOT_TIMEOUT = 1.0
 # Quick taps on next/previous are counted and only the last one is played:
 # a burst of skips to Soloist loses some (seen: 6 of 12 arrived) and makes it
 # open every track in between (seconds each for a podcast episode).
@@ -1366,16 +1371,14 @@ class SoloistAPI:
             # Without repeat a show's queue stops at its last episode, and is
             # empty there: no way to tell what comes after it.
             self.set_repeat_context(True)
-        with self._state_lock:
-            current = self._item_uri_unlocked()
-        upcoming = self._upcoming_items()
+        current, upcoming = self._read_queue_of_track(uri)
         if not current or not upcoming:
             logger.info(f'Play order not learned: no queue for {uri[:50]}')
             entry = self.play_orders.entry(uri)
             return (entry[0], entry[1], []) if entry else ([], False, [])
         uris = [u for u, _ in upcoming]
         seen = [current] + uris
-        order, complete = one_round(current, uris)
+        order, complete = one_round(current, uris) or (seen, False)
         complete = complete and _never_changes(uri)
         whole_show = show_round(current, uris) if _is_show(uri) else None
         if whole_show:
@@ -1387,6 +1390,42 @@ class SoloistAPI:
         self.play_orders.put(uri, order, complete, names, whole_round=bool(whole_show))
         entry = self.play_orders.entry(uri)
         return (entry[0], entry[1], seen) if entry else (order, complete, seen)
+
+    def _read_queue_of_track(self, uri: str) -> Tuple[Optional[str], Optional[list]]:
+        """The track playing and what follows it, read at the same moment.
+
+        The queue and the track arrive separately: while an album starts or a
+        track is skipped, the last track heard of can be the one before.
+        (None, None) when they do not come to agree.
+        """
+        with self._state_lock:
+            epoch = self._play_epoch
+        for attempt in range(_LEARN_TRIES):
+            if attempt:
+                time.sleep(_LEARN_RETRY_S)
+            if self._aborted(epoch):
+                break   # the child already picked something else
+            with self._state_lock:
+                current = self._item_uri_unlocked()
+            upcoming = self._upcoming_items()
+            if not current or not upcoming:
+                return current, upcoming
+            with self._state_lock:
+                seen_before = self._named_snapshots
+            self._request_snapshot()
+            self._wait_for(lambda: self._named_snapshots > seen_before, _SNAPSHOT_TIMEOUT)
+            with self._state_lock:
+                same = self._item_uri_unlocked() == current and self._is_playing_context(uri)
+            # A show has a check of its own (show_round).
+            if same and (_is_show(uri) or one_round(current, [u for u, _ in upcoming])):
+                return current, upcoming
+            logger.info(f'Play order of {uri[:50]}: the queue is not of the track playing (yet)')
+        return None, None
+
+    def forget_order(self, uri: str):
+        """The album was deleted: added again, its order is read again."""
+        if self.play_orders:
+            self.play_orders.forget(uri)
 
     def _learn_order_later(self, uri: str):
         """Read the order of `uri` as soon as it plays (in the background)."""

@@ -63,6 +63,12 @@ class PlayOrders:
                 # episodes in the wrong place: read it again.
                 self._orders = {k: v for k, v in self._orders.items()
                                 if not _is_show(k) or v.get('rounds')}
+                # A whole album saved before the queue was checked against its
+                # track may miss most of it: read it again. (A part of a long
+                # audiobook is kept: finding the place in it again is slow.)
+                self._orders = {k: v for k, v in self._orders.items()
+                                if not (k.startswith('spotify:album:') and v.get('complete'))
+                                or v.get('checked')}
         except (OSError, ValueError) as e:
             logger.warning(f'Play orders unreadable, starting empty: {e}')
 
@@ -115,7 +121,7 @@ class PlayOrders:
             kept_names = {k: v for k, v in kept_names.items() if k in set(items)}
             self._orders[context_uri] = {'items': list(items), 'complete': complete,
                                          'learned_at': self._clock(), 'names': kept_names,
-                                         'rounds': True}
+                                         'rounds': True, 'checked': True}
             self._save()
         logger.info(f'Play order learned: {context_uri[:50]} ({len(items)} items'
                     f'{"" if complete else ", part of it"})')
@@ -138,17 +144,29 @@ class PlayOrders:
                 self._save()
 
 
-def one_round(current: str, upcoming: List[str]) -> Tuple[List[str], bool]:
+def one_round(current: str, upcoming: List[str]) -> Optional[Tuple[List[str], bool]]:
     """The order seen in the queue: (items, complete).
+
+    None when the queue does not belong to `current`. Spotify may already have
+    moved to another track: track 5 with the queue of track 1 (2, 3, 4, 5, 6...)
+    looks like an album of four tracks, and Mello then played only those.
+    After a real round the queue starts over with what followed `current`.
 
     With context repeat on, Soloist's queue runs on into the next round, so
     the current track comes round again after one full round: that is the
     whole album. The queue holds at most 80 tracks though (seen on the
     device), so for a long audiobook it is only the next part.
     """
-    if current in upcoming:
-        return [current] + upcoming[:upcoming.index(current)], True
-    return [current] + list(upcoming), False
+    rounds = [i for i, uri in enumerate(upcoming) if uri == current]
+    if not rounds:
+        return [current] + list(upcoming), False
+    for i in rounds:
+        again = upcoming[i + 1:]
+        if not again and i != rounds[0]:
+            break   # nothing after it to tell whether this is a round
+        if again == upcoming[:len(again)] or again[:i + 1] == upcoming[:i + 1]:
+            return [current] + upcoming[:i], True
+    return None
 
 
 def show_round(current: str, upcoming: List[str]) -> Optional[List[str]]:
