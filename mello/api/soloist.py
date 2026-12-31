@@ -73,10 +73,12 @@ _END_MARGIN_MS = 2500
 # After a fresh start (no saved track), how long to wait for the album to
 # play before reading its order.
 _LEARN_WAIT = 6.0
-# The order is only right when the track and the queue were read at the same
-# moment; try this often, this far apart, before leaving it for another time.
-_LEARN_TRIES = 4
-_LEARN_RETRY_S = 0.3
+# After a start Spotify hands out the queue in steps: 3 tracks, then 10, and all
+# of it after 0.3-1.2 s (seen on the device, Soloist 2.1.1). Reading it at the
+# first step saved an album as its first four tracks, which then played round
+# and round. Read again this far apart until it is whole, at most this long.
+_QUEUE_RETRY_S = 0.25
+_QUEUE_SETTLE_S = 4.0
 _SNAPSHOT_TIMEOUT = 1.0
 # Quick taps on next/previous are counted and only the last one is played:
 # a burst of skips to Soloist loses some (seen: 6 of 12 arrived) and makes it
@@ -112,6 +114,8 @@ _QUEUE_LEAD_S = 20.0
 # ourselves: from the queue it can get lost (no internet for a moment, or not
 # available on this account), and then the album just stopped.
 _NEXT_GRACE_S = 15.0
+# Sooner when Spotify stopped altogether.
+_IDLE_GRACE_S = 2.0
 # No luck with it nor with the tracks after it: probably no internet. Try again
 # after these waits, then leave it to the child to press play.
 _RESCUE_WAITS = (5.0, 15.0, 30.0, 60.0, 60.0)
@@ -141,6 +145,18 @@ def _never_changes(context_uri: str) -> bool:
     new, so the end is reached the normal way (and the order learned again).
     """
     return context_uri.startswith('spotify:album:')
+
+
+def _whole_queue(context_uri: str, current: str, upcoming: list) -> bool:
+    """All there is to see of the queue, and not one of its first steps.
+
+    With repeat on it goes round, or it is as long as a queue gets.
+    """
+    if _is_show(context_uri):
+        goes_round = len(set(upcoming)) < len(upcoming)
+        return goes_round or len(upcoming) >= _QUEUE_CAP - 5
+    order = one_round(current, upcoming)
+    return order is not None and (order[1] or len(upcoming) >= _QUEUE_CAP - 5)
 
 
 def _playable(item: Optional[dict]) -> Optional[dict]:
@@ -1148,6 +1164,9 @@ class SoloistAPI:
         direct = self._direct
         if direct and self._status == 'paused':
             direct['ends_at'] = None
+        if self._status == 'idle' and self._may_rescue_unlocked(direct) and not direct['rescuing']:
+            # Soloist's only answer to a track that does not exist: it stops.
+            self._watch_next_unlocked(min(_IDLE_GRACE_S, _NEXT_GRACE_S))
         if (not direct or not direct.get('started') or direct['hold'] or self._pending_step
                 or self._status != 'playing' or not self._item):
             return None
@@ -1456,7 +1475,9 @@ class SoloistAPI:
                 self._end_positioning()
                 if (self.play(context, skip_to_uri=last, paused=False, native=True) is True
                         and self._item_uri() == last):
-                    upcoming = self._upcoming()
+                    settled_by = time.monotonic() + _QUEUE_SETTLE_S
+                    while (upcoming := self._upcoming()) == [] and time.monotonic() < settled_by:
+                        time.sleep(_QUEUE_RETRY_S)   # just started: not handed out yet
                     if upcoming or upcoming is None:   # None: could not be read
                         self._transport('skip_next')
                     elif order:
@@ -1574,10 +1595,9 @@ class SoloistAPI:
 
         Returns (order, complete, queue as read just now).
         """
-        if _is_show(uri):
-            # Without repeat a show's queue stops at its last episode, and is
-            # empty there: no way to tell what comes after it.
-            self.set_repeat_context(True)
+        # Without repeat the queue stops at the last track (and is empty there):
+        # no way to tell whether that was all of it.
+        self.set_repeat_context(True)
         current, upcoming = self._read_queue_of_track(uri)
         if not current or not upcoming:
             logger.info(f'Play order not learned: no queue for {uri[:50]}')
@@ -1601,33 +1621,49 @@ class SoloistAPI:
     def _read_queue_of_track(self, uri: str) -> Tuple[Optional[str], Optional[list]]:
         """The track playing and what follows it, read at the same moment.
 
-        The queue and the track arrive separately: while an album starts or a
-        track is skipped, the last track heard of can be the one before.
-        (None, None) when they do not come to agree.
+        The queue and the track arrive separately, and the queue in steps:
+        while an album starts or a track is skipped, the last track heard of
+        can be the one before, and the queue only the first few tracks.
+        (None, None) when it does not become whole: rather no order than half.
         """
         with self._state_lock:
             epoch = self._play_epoch
-        for attempt in range(_LEARN_TRIES):
-            if attempt:
-                time.sleep(_LEARN_RETRY_S)
-            if self._aborted(epoch):
-                break   # the child already picked something else
+        deadline = time.monotonic() + _QUEUE_SETTLE_S
+        last = None
+        while not self._aborted(epoch):   # else the child already picked something else
             with self._state_lock:
                 current = self._item_uri_unlocked()
             upcoming = self._upcoming_items()
-            if not current or not upcoming:
+            if upcoming is None or not self._is_playing(uri):
+                break
+            uris = [u for u, _ in upcoming]
+            late = time.monotonic() >= deadline
+            # Does not go round, but is past the first steps and stays as it is.
+            settled = (late and (current, uris) == last and len(uris) > _QUEUE_BROADCAST_CAP
+                       and (_is_show(uri) or one_round(current, uris) is not None))
+            last = (current, uris)
+            same = self._still_on(uri, current)
+            if current and same and (settled or _whole_queue(uri, current, uris)):
                 return current, upcoming
-            with self._state_lock:
-                seen_before = self._named_snapshots
-            self._request_snapshot()
-            self._wait_for(lambda: self._named_snapshots > seen_before, _SNAPSHOT_TIMEOUT)
-            with self._state_lock:
-                same = self._item_uri_unlocked() == current and self._is_playing_context(uri)
-            # A show has a check of its own (show_round).
-            if same and (_is_show(uri) or one_round(current, [u for u, _ in upcoming])):
-                return current, upcoming
-            logger.info(f'Play order of {uri[:50]}: the queue is not of the track playing (yet)')
+            if late:
+                break
+            time.sleep(_QUEUE_RETRY_S)
+        logger.info(f'Play order of {uri[:50]}: the queue did not become whole')
         return None, None
+
+    def _is_playing(self, uri: str) -> bool:
+        with self._state_lock:
+            return self._is_playing_context(uri)
+
+    def _still_on(self, uri: str, track: Optional[str]) -> bool:
+        """Ask Soloist where it is right now: still on `track` of `uri`?"""
+        with self._state_lock:
+            seen_before = self._named_snapshots
+        self._request_snapshot()
+        if not self._wait_for(lambda: self._named_snapshots > seen_before, _SNAPSHOT_TIMEOUT):
+            return False
+        with self._state_lock:
+            return self._item_uri_unlocked() == track and self._is_playing_context(uri)
 
     def forget_order(self, uri: str):
         """The album was deleted: added again, its order is read again."""
@@ -1751,11 +1787,17 @@ class SoloistAPI:
         over, the context changed, or the play was aborted); a track that is
         no longer in the context leaves playback where it is and returns True.
         """
+        settled_by = time.monotonic() + _QUEUE_SETTLE_S
         for _ in range(_SKIP_ROUNDS):
             current = self._item_uri()
             if current == track_uri:
                 return True
             upcoming = self._upcoming()
+            while (upcoming is not None and track_uri not in upcoming and current not in upcoming
+                    and len(upcoming) <= _QUEUE_BROADCAST_CAP and time.monotonic() < settled_by
+                    and wait(lambda: True, 0)):
+                time.sleep(_QUEUE_RETRY_S)   # only the first step of the queue
+                current, upcoming = self._item_uri(), self._upcoming()
             if (upcoming and track_uri not in upcoming and current not in upcoming
                     and len(upcoming) >= _QUEUE_CAP - 5):
                 # The queue shows only the next ~80 (a long audiobook): move

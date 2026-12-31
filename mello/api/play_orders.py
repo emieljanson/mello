@@ -27,6 +27,10 @@ logger = logging.getLogger(__name__)
 MAX_AGE = None
 
 
+# Spotify's queue shows at most 80 tracks; a part this long was a full queue.
+_LONG_PART = 75
+
+
 def playable(uri) -> bool:
     """A track or episode. Spotify's queue also holds placeholders
     (spotify:meta:node_rules_placeholder) that cannot be played."""
@@ -63,13 +67,14 @@ class PlayOrders:
                 # episodes in the wrong place: read it again.
                 self._orders = {k: v for k, v in self._orders.items()
                                 if not _is_show(k) or v.get('rounds')}
-                # A whole album saved before the queue was checked against its
-                # track may miss most of it: read it again at the next play. It
-                # is kept until then to know which album a track playing on its
-                # own belongs to. (A part of a long audiobook stays in use:
-                # finding the place in it again is slow.)
-                for k, v in self._orders.items():
-                    if k.startswith('spotify:album:') and v.get('complete') and not v.get('checked'):
+                # Orders saved before the queue was checked may be only the
+                # first four tracks (see whole_queue in soloist.py): read them
+                # again at the next play. They are kept until then to know
+                # which album a track playing on its own belongs to. (A long
+                # part of an audiobook stays in use: that was a full queue,
+                # and finding the place in it again is slow.)
+                for v in self._orders.values():
+                    if not v.get('checked') and (v.get('complete') or len(v['items']) < _LONG_PART):
                         v['complete'], v['unchecked'] = False, True
         except (OSError, ValueError) as e:
             logger.warning(f'Play orders unreadable, starting empty: {e}')
@@ -115,6 +120,9 @@ class PlayOrders:
             return
         with self._lock:
             old = self._orders.get(context_uri)
+            if not complete and not whole_round and old and old.get('complete') and context_uri.startswith(
+                    'spotify:album:'):
+                return   # all of an album is known: a part adds nothing
             if not complete and not whole_round and old and not old.get('complete') and not old.get('unchecked'):
                 items = _join(old['items'], list(items))
             items = _once_each(context_uri, items)
@@ -172,8 +180,10 @@ def one_round(current: str, upcoming: List[str]) -> Optional[Tuple[List[str], bo
         return [current] + list(upcoming), False
     for i in rounds:
         again = upcoming[i + 1:]
-        if not again and i != rounds[0]:
-            break   # nothing after it to tell whether this is a round
+        if not again:
+            # Nothing after it to tell whether this is a round: track 4 with
+            # the first step of the queue of track 1 (2, 3, 4) looks the same.
+            return ([current] + upcoming[:i], False) if i == rounds[0] else None
         if again == upcoming[:len(again)] or again[:i + 1] == upcoming[:i + 1]:
             return [current] + upcoming[:i], True
     return None

@@ -24,7 +24,7 @@ SUGGESTION = 'spotify:track:suggestion'
 
 @pytest.fixture(autouse=True)
 def quick(monkeypatch):
-    for name, value in {'_STEP_SETTLE_S': 0.02, '_LEARN_WAIT': 1.0, '_NEXT_GRACE_S': 0.15,
+    for name, value in {'_STEP_SETTLE_S': 0.02, '_LEARN_WAIT': 1.0, '_QUEUE_RETRY_S': 0.02, '_QUEUE_SETTLE_S': 0.4, '_NEXT_GRACE_S': 0.15,
                         '_DIRECT_TIMEOUT': 0.15, '_RESCUE_WAITS': (0.1,) * 8}.items():
         monkeypatch.setattr(soloist_module, name, value)
 
