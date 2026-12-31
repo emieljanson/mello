@@ -92,16 +92,3 @@ def test_delete_mode_missing_rect_miss_cancels_without_play_or_swipe():
     app._handle_button_tap.assert_not_called()
     app.touch.on_down.assert_not_called()
     assert app.delete_mode_id is None
-
-
-def test_deleting_an_album_forgets_its_track_order():
-    app = _make_app()
-    del app._delete_current_item                       # the real one
-    app.catalog_manager.delete_item = MagicMock(return_value=True)
-    app.catalog_manager.load = lambda: app.catalog_manager.items.clear()
-    app._update_carousel_max_index = MagicMock()
-    app.api = MagicMock()
-
-    app._delete_current_item()
-
-    app.api.forget_order.assert_called_once_with('spotify:album:test')

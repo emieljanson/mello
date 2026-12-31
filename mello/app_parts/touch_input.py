@@ -414,8 +414,6 @@ class TouchInputMixin:
             success = self.catalog_manager.delete_item(item_id)
             
             if success:
-                if item:
-                    self.api.forget_order(item.uri)
                 self.catalog_manager.load()
                 self._update_carousel_max_index()
                 

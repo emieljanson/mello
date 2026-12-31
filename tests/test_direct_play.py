@@ -35,8 +35,6 @@ def quick(monkeypatch):
     monkeypatch.setattr(soloist_module, '_LEARN_WAIT', 1.0)
     monkeypatch.setattr(soloist_module, '_QUEUE_RETRY_S', 0.02)
     monkeypatch.setattr(soloist_module, '_QUEUE_SETTLE_S', 0.4)
-    monkeypatch.setattr(soloist_module, '_NEXT_GRACE_S', 0.3)
-    monkeypatch.setattr(soloist_module, '_RESCUE_WAITS', (0.1, 0.1, 0.2, 0.2))
 
 
 class Daemon:
@@ -414,13 +412,6 @@ def test_whole_albums_saved_before_the_check_are_read_again(tmp_path):
     assert store.get(ALBUM) is None and store.get('spotify:album:long')
     assert api.play(ALBUM, skip_to_uri=TRACKS[2]) is True
     assert PlayOrders(path).get(ALBUM) == TRACKS       # and this one stays
-
-
-def test_a_deleted_album_is_read_again():
-    api, daemon, store = setup()
-    store.put(ALBUM, TRACKS[:4])
-    api.forget_order(ALBUM)
-    assert store.get(ALBUM) is None
 
 
 def test_start_without_saved_track_learns_in_the_background():
