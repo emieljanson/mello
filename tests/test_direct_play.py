@@ -390,6 +390,14 @@ def test_a_queue_that_goes_round_too_soon_for_a_moment_is_not_the_whole_list(ear
     assert store.get(PLAYLIST) == TRACKS
 
 
+def test_a_first_step_that_keeps_going_round_is_not_saved():
+    api, daemon, store = setup()
+    api._upcoming_items = lambda: [(u, u) for u in TRACKS[1:4] + TRACKS[:4] + TRACKS[:3]]
+    api.play(ALBUM)
+    time.sleep(1.0)
+    assert store.get(ALBUM) is None
+
+
 def test_a_queue_that_never_becomes_whole_is_not_saved():
     api, daemon, store = setup()
     daemon.never_whole = True
