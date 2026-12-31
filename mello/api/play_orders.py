@@ -148,6 +148,12 @@ class PlayOrders:
                 return None
             return best[0], list(best[1]['items']), bool(best[1].get('complete'))
 
+    def is_wrong(self, context_uri: str, track_uri: str) -> bool:
+        """True when a track of an album is missing from what was saved as all of it."""
+        with self._lock:
+            entry = self._orders.get(context_uri)
+            return bool(entry and entry.get('complete') and track_uri not in entry['items'])
+
     def forget(self, context_uri: str):
         with self._lock:
             if self._orders.pop(context_uri, None) is not None:

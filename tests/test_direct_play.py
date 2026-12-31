@@ -414,6 +414,28 @@ def test_whole_albums_saved_before_the_check_are_read_again(tmp_path):
     assert PlayOrders(path).get(ALBUM) == TRACKS       # and this one stays
 
 
+def playing_from_the_spotify_app(item, saved):
+    api, daemon, store = setup()
+    store.put(ALBUM, saved)
+    daemon.context, daemon.item, daemon.repeat = ALBUM, item, 'context'
+    return api, daemon, store
+
+
+def test_wrong_saved_order_is_read_again_while_the_album_plays():
+    """Started from the Spotify app the album plays on past what was saved."""
+    api, daemon, store = playing_from_the_spotify_app(TRACKS[5], TRACKS[:4])
+    api._handle_event(daemon.snapshot())
+    assert wait_until(lambda: sorted(store.get(ALBUM)) == TRACKS)
+
+
+def test_a_song_queued_in_the_spotify_app_does_not_spoil_the_saved_order():
+    api, daemon, store = playing_from_the_spotify_app(FOREIGN, TRACKS)
+    api._upcoming_items = lambda: [(u, u) for u in TRACKS * 3]
+    api._handle_event(daemon.snapshot())
+    time.sleep(1.0)
+    assert store.get(ALBUM) == TRACKS
+
+
 def test_start_without_saved_track_learns_in_the_background():
     api, daemon, store = setup()
     assert api.play(ALBUM) is True
