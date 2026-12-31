@@ -77,6 +77,8 @@ _LEARN_WAIT = 6.0
 # of it after 0.3-1.2 s (seen on the device, Soloist 2.1.1). Reading it at the
 # first step saved an album as its first four tracks, which then played round
 # and round. Read again this far apart until it is whole, at most this long.
+# For 0.06 s a playlist of 10 even went round after 4 (repeat switched on during
+# the first step), so it has to be the same twice, and past the first steps.
 _QUEUE_RETRY_S = 0.25
 _QUEUE_SETTLE_S = 4.0
 _SNAPSHOT_TIMEOUT = 1.0
@@ -1629,11 +1631,13 @@ class SoloistAPI:
             uris = [u for u, _ in upcoming]
             late = time.monotonic() >= deadline
             # Does not go round, but is past the first steps and stays as it is.
-            settled = (late and (current, uris) == last and len(uris) > _QUEUE_BROADCAST_CAP
+            steady = (current, uris) == last
+            settled = (late and steady and len(uris) > _QUEUE_BROADCAST_CAP
                        and (_is_show(uri) or one_round(current, uris) is not None))
             last = (current, uris)
             same = self._still_on(uri, current)
-            if current and same and (settled or _whole_queue(uri, current, uris)):
+            if current and same and steady and (
+                    settled or (_whole_queue(uri, current, uris) and (late or len(uris) > _QUEUE_BROADCAST_CAP))):
                 return current, upcoming
             if late:
                 break

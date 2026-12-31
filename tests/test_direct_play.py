@@ -378,6 +378,18 @@ def test_the_first_steps_of_the_queue_are_not_the_whole_list(context, items, res
     assert store.get(context) == items
 
 
+@pytest.mark.parametrize('early', [TRACKS[1:4] + TRACKS[:4] + TRACKS[:3], TRACKS[1:4] + TRACKS[:4] * 5])
+def test_a_queue_that_goes_round_too_soon_for_a_moment_is_not_the_whole_list(early):
+    """Seen on the device: for 0.06 s a playlist of 10 went round after 4."""
+    api, daemon, store = setup()
+    whole = api._upcoming_items
+    readings = [[(u, u) for u in early]] * (3 if len(early) == 10 else 1)
+    api._upcoming_items = lambda: readings.pop(0) if readings else whole()
+    api.play(PLAYLIST)
+    assert wait_until(lambda: store.get(PLAYLIST) is not None)
+    assert store.get(PLAYLIST) == TRACKS
+
+
 def test_a_queue_that_never_becomes_whole_is_not_saved():
     api, daemon, store = setup()
     daemon.never_whole = True
