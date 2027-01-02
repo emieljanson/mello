@@ -432,7 +432,7 @@ class PlaybackController:
                 )
                 return
 
-            self.catalog_manager.save_progress(
+            saved = self.catalog_manager.save_progress(
                 context_uri,
                 track_uri,
                 max(0, int(position or 0)),
@@ -440,6 +440,8 @@ class PlaybackController:
                 track_artist,
                 duration,
             )
+            if saved is False:
+                return   # the catalog logged why
             self.last_saved_track_uri = track_uri
             logger.info(
                 'progress_write_accepted | '
