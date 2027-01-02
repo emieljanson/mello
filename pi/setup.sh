@@ -341,6 +341,7 @@ rm -f "$TMP_SUDOERS"
 # ============================================
 echo "Setting up auto-updates..."
 chmod +x ~/mello/pi/auto-update.sh
+touch ~/mello-update.log   # ours: systemd would create it as root
 sudo ln -sf ~/mello/pi/systemd/mello-update.timer /etc/systemd/system/mello-update.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now mello-update.timer
