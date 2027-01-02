@@ -11,6 +11,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent))
 
+import pytest
+
 from mello.api.catalog import CatalogManager
 from mello.models import NowPlaying, PlayerStatus
 from test_app_focus_sync import playback_app, _report_status  # noqa: F401 (fixture)
@@ -323,6 +325,38 @@ def test_a_show_goes_round_after_its_last_episode():
     api._play_direct(SHOW, EPISODES, 5, False, api._play_epoch, False)
     api.next()
     assert wait_until(lambda: daemon.plays[-1] == EPISODES[0])
+
+
+@pytest.mark.parametrize('starts_at', [0, 5])
+def test_the_last_episode_is_not_played_again_to_find_the_end(starts_at, monkeypatch):
+    """Het Klokhuis, 1 January: 12 s, and the episode that had ended came back."""
+    import mello.api.soloist as module
+    from test_direct_play import SHOW, wait_until
+    monkeypatch.setattr(module, '_QUEUE_RETRY_S', 0.02)
+    monkeypatch.setattr(module, '_QUEUE_SETTLE_S', 0.4)
+    episodes = [f'spotify:episode:k{n}' for n in range(29)]
+    api, daemon, store = setup(contexts={SHOW: episodes}, show_starts_at=starts_at)
+    daemon.refuse = {'set_repeat_context'}             # the queue stops at the last episode
+    store.put(SHOW, episodes, complete=False)
+    api._play_direct(SHOW, episodes, 28, False, api._play_epoch, False)
+    api.next()
+    assert wait_until(lambda: daemon.plays[-1] == episodes[0])
+    time.sleep(0.2)
+    assert daemon.item == episodes[0]
+    assert daemon.plays == [episodes[28], SHOW, episodes[0]]
+    assert 'skip_next' not in [m['command'] for m in api.sent]
+
+
+def test_a_full_queue_does_not_say_where_a_show_ends():
+    from mello.api.soloist import _show_ends_with
+    from test_direct_play import ALBUM, SHOW
+    queue = [f'spotify:episode:k{n}' for n in range(81)]
+    assert _show_ends_with(SHOW, queue[28], queue[:29])
+    assert not _show_ends_with(SHOW, queue[27], queue[:29])   # something follows it
+    assert not _show_ends_with(SHOW, queue[80], queue)        # as long as a queue gets
+    assert not _show_ends_with(SHOW, queue[10], queue[:11])   # may be a first step
+    assert not _show_ends_with(ALBUM, queue[28], queue[:29])
+    assert not _show_ends_with(SHOW, queue[28], [])
 
 
 def test_the_wifi_is_needed_while_a_song_is_picked_or_loads(playback_app):
