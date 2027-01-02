@@ -2,6 +2,7 @@
 Static checks for Pi deployment files.
 """
 import os
+import re
 import subprocess
 import textwrap
 from pathlib import Path
@@ -553,7 +554,10 @@ def test_nightly_update_catches_up_and_cannot_hang_forever():
     timer = (ROOT / 'pi/systemd/mello-update.timer').read_text()
     service = (ROOT / 'pi/systemd/mello-update.service.template').read_text()
     assert 'OnCalendar=*-*-* 03:00:00' in timer and 'Persistent=true' in timer
-    assert 'TimeoutStartSec=45min' in service and 'auto-update.sh' in service
+    assert re.search(r'^ExecStart=/usr/bin/timeout -k 30 45m /bin/bash .*auto-update\.sh$', service, re.M)
+    # room for the wait for a quiet moment (3 h) before those 45 minutes
+    assert 'TimeoutStartSec=4h' in service
+    assert service.index('wait-until-quiet.sh') < service.index('\nExecStart=')
     migrate = (ROOT / 'pi/migrate.sh').read_text()
     assert 'run_migration "021"' in migrate
     # cron is only dropped after the timer is confirmed running

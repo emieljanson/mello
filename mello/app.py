@@ -61,6 +61,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
     _bt_seen_since = 0.0
     _next_health_report = float('inf')   # set when analytics starts
     _next_state_report = float('inf')
+    _last_touch_at = float('-inf')
     _next_state_event = 0.0
     
     def __init__(self, fullscreen: bool = False):
@@ -738,6 +739,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             self._pending_focus_uri is not None
         )
         
+        self._note_in_use()
         self._report_health_changes()
 
         if self.wifi_keeper.take_restored():
