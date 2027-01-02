@@ -35,6 +35,8 @@ class Settings:
         self._last_bt_device_mac: Optional[str] = None
         self._volume_overrides: Optional[list] = None  # None = use defaults
         self._share_usage_data: bool = True  # Set once during install, not changeable via UI
+        # Error reports (problem_log.py), asked on the screen: None = not asked yet.
+        self._error_reports: Optional[bool] = None
         # Connecting Spotify's own player: how often someone held the question
         # away, the moment before which it stays away, and whether this Mello
         # was set up new (then it is a step of setting up, not an update).
@@ -53,6 +55,8 @@ class Settings:
                 self._volume_overrides = data.get('volume_levels')
                 if 'share_usage_data' in data:
                     self._share_usage_data = bool(data['share_usage_data'])
+                answer = data.get('error_reports')
+                self._error_reports = answer if isinstance(answer, bool) else None
                 # Older versions stored one "closed on purpose" flag: never ask again.
                 closed_before = SOLOIST_PROMPT_TRIES if data.get('soloist_prompt_done') else 0
                 self._soloist_prompt_declined = int(data.get('soloist_prompt_declined', closed_before))
@@ -70,6 +74,7 @@ class Settings:
                 'progress_expiry_hours': self._progress_expiry_hours,
                 'last_bt_device_mac': self._last_bt_device_mac,
                 'share_usage_data': self._share_usage_data,
+                'error_reports': self._error_reports,
                 'soloist_prompt_declined': self._soloist_prompt_declined,
                 'soloist_prompt_after': self._soloist_prompt_after,
                 'soloist_new_owner': self._soloist_new_owner,
@@ -85,6 +90,22 @@ class Settings:
     @property
     def share_usage_data(self) -> bool:
         return self._share_usage_data
+
+    # --- Error reports ---
+
+    @property
+    def error_reports(self) -> bool:
+        """The owner said yes to error reports (and shares usage data at all)."""
+        return self._share_usage_data and self._error_reports is True
+
+    @property
+    def error_reports_question_due(self) -> bool:
+        return self._share_usage_data and self._error_reports is None
+
+    def set_error_reports(self, allowed: bool):
+        self._error_reports = allowed
+        self._save()
+        logger.info(f'Error reports {"on" if allowed else "off"}')
 
     # --- "A faster Mello" offer ---
 

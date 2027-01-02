@@ -8,6 +8,7 @@ import threading
 from typing import Optional, List
 
 from . import crash_log
+from .problem_log import ProblemLog
 from .config import (
     LOG_DIR,
     SCREEN_WIDTH, SCREEN_HEIGHT,
@@ -31,7 +32,7 @@ from .controllers import VolumeController, PlaybackController
 from .ui import Bitmaps, ImageCache, Renderer, RenderContext
 from .ui.slint_display import SlintDisplay
 from .ui import boot_logo
-from .app_parts.diagnostics import DiagnosticsMixin, HEALTH_REPORT_EVERY  # noqa: F401 (re-exported)
+from .app_parts.diagnostics import DiagnosticsMixin, HEALTH_REPORT_EVERY, PROBLEM_REPORT_FIRST  # noqa: F401 (re-exported)
 from .app_parts.spotify_sync import SpotifySyncMixin
 from .app_parts.touch_input import TouchInputMixin
 from .app_parts.focus_playback import FocusPlaybackMixin
@@ -58,6 +59,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
     _bt_seen: Optional[str] = None
     _bt_seen_since = 0.0
     _next_health_report = float('inf')   # set when analytics starts
+    _next_problem_report = float('inf')
     
     def __init__(self, fullscreen: bool = False):
         # Restore display before Slint takes over the screen. A previous run
@@ -145,6 +147,10 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         )
         crash_log.on_thread_error = self.tracker.on_thread_crashed
         self._next_health_report = time.monotonic() + HEALTH_REPORT_EVERY
+        self.problem_log = ProblemLog()
+        logging.getLogger().addHandler(self.problem_log)
+        self._next_problem_report = time.monotonic() + PROBLEM_REPORT_FIRST
+        crash_log.on_crash = self._send_crash_report
         
         self.auto_pause = AutoPauseManager(
             on_pause=lambda: (self.tracker.on_auto_pause(), run_async(self.api.pause)),
@@ -516,6 +522,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         # Save progress before shutdown
         logger.info('Shutting down...')
         self._save_progress_on_shutdown()
+        self._send_problem_report()
         self.tracker.on_shutdown()
         self.bluetooth.stop()
         self.wifi_keeper.stop()
@@ -651,7 +658,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         # times at most, that it can switch to Spotify Soloist. Not when it
         # woke by itself because music started, and never over playing music.
         if 'touch' in reason and not self.now_playing.playing:
-            self.setup_menu.show_spotify_prompt()
+            self.setup_menu.show_spotify_prompt() or self.setup_menu.show_report_question()
 
     def _spotify_needs_pairing(self) -> bool:
         """Whether the new player is on but Mello was never chosen in Spotify.
@@ -880,6 +887,8 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             spotify_needs_pairing=self._spotify_needs_pairing(),
             home_connect_spotify=home_connect_spotify,
             menu_spotify_switching=self.setup_menu.spotify_switching,
+            report_answer=self.setup_menu.report_answer,
+            error_reports=self.settings.error_reports if self.settings.share_usage_data else None,
             auto_pause_minutes=self.settings.auto_pause_minutes,
             progress_expiry_hours=self.settings.progress_expiry_hours,
             app_version_label=(f'{self.app_version_label} · {self.setup_menu.update_problem}'

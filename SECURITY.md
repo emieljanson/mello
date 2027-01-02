@@ -20,4 +20,4 @@ Mello includes a PostHog write-only ingest key in the source code. This is inten
 
 ### Local Data
 
-All user data (saved albums, playback progress, settings) is stored locally in the `data/` directory on each Pi. Nothing is synced or uploaded except anonymous analytics events when enabled.
+All user data (saved albums, playback progress, settings) is stored locally in the `data/` directory on each Pi. Nothing is synced or uploaded except anonymous analytics events when enabled, and error reports after the owner said yes on the speaker (code locations, counts and error types only; never log text).

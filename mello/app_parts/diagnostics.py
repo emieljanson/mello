@@ -13,6 +13,8 @@ from ..utils import run_async
 logger = logging.getLogger('mello.app')
 
 HEALTH_REPORT_EVERY = 6 * 3600   # seconds between device_health events
+PROBLEM_REPORT_EVERY = 3600      # at most this often, seconds
+PROBLEM_REPORT_FIRST = 300       # a child's speaker is often on only briefly
 
 
 class DiagnosticsMixin:
@@ -116,6 +118,21 @@ class DiagnosticsMixin:
         if time.monotonic() >= self._next_health_report:
             self._next_health_report = time.monotonic() + HEALTH_REPORT_EVERY
             run_async(lambda: self.tracker.on_health(device_health()))
+
+        if time.monotonic() >= self._next_problem_report and self.problem_log.pending:
+            self._next_problem_report = time.monotonic() + PROBLEM_REPORT_EVERY
+            run_async(self._send_problem_report)
+
+    def _send_problem_report(self):
+        """Tell analytics where in the code things went wrong (problem_log.py)."""
+        problems = self.problem_log.take()
+        if self.settings.error_reports:      # only after the owner said yes
+            self.tracker.on_problems(problems)
+
+    def _send_crash_report(self):
+        """Mello is about to stop on an uncaught error: this is the last chance."""
+        self._send_problem_report()
+        self.tracker.flush()
 
     def _log_fps_if_due(self, target_fps: int):
         """Log FPS stats periodically and warn on drops."""

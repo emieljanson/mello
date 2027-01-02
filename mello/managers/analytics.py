@@ -21,6 +21,8 @@ Speaker health, so a release can be compared with the one before it:
   - wifi_restored          WiFi came back after a drop (offline_seconds, rejoin rounds)
   - bluetooth_connected    Headphone connected
   - bluetooth_disconnected Headphone went away (connected_minutes, while_playing, from_menu)
+  - problem                A warning or error in the log: only where in the code, how
+                           often, the error type and the steps before it (problem_log.py)
   - device_health          Every 6 hours: uptime, free memory, CPU temperature
   - slint_fallback         Slint could not load (error). Since Pygame was removed the
                            screen then shows a plain message (fallback=screen_message):
@@ -374,6 +376,13 @@ class UsageTracker:
         if not self._enabled:
             return
         self._capture('slint_fallback', {'error': error, 'fallback': fallback})
+
+    def on_problems(self, problems: list):
+        """Warnings and errors since the last report, see problem_log.py."""
+        if not self._enabled:
+            return
+        for problem in problems:
+            self._capture('problem', problem)
 
     def on_health(self, health: dict):
         """Periodic snapshot (see ``device_health``), so crash counts can be

@@ -474,6 +474,8 @@ class Renderer:
         """The active settings screen on black."""
         self.menu_button_rects = {}
 
+        if ctx.menu_state == MenuState.REPORT_QUESTION:
+            return self._report_question(ctx)
         if ctx.menu_state == MenuState.MAIN:
             title, nav_icon, items = 'Settings', 'close', self._build_main_content(ctx)
         elif ctx.menu_state == MenuState.WIFI_LIST:
@@ -560,6 +562,39 @@ class Renderer:
         )
         return scene
 
+    def _report_question(self, ctx: RenderContext) -> Scene:
+        """Full-screen question with two answers that have to be held."""
+        scene = Scene('gradient')
+        left, y = 310, 215
+        scene.labels.append(self._label_user(
+            'Help make Mello better?', left, y, FONT_LARGE, COLORS['text_primary'])[0])
+        y += 70
+        for text in ('When something goes wrong, Mello can send a short',
+                     'error report to its maker: what broke, and when.',
+                     'Never your music, names or WiFi details.'):
+            scene.labels.append(self._label_user(text, left, y, FONT_MEDIUM, COLORS['text_secondary'])[0])
+            y += 36
+        y += 30
+        for key, text in (('report_yes', 'Hold for yes'), ('report_no', 'Hold for no')):
+            progress = ctx.menu_prompt_hold_progress if ctx.report_answer == key else 0.0
+            left += self._hold_button(scene, key, text, left, y, progress) + 24
+        return scene
+
+    def _hold_button(self, scene: Scene, key: str, text: str, left: int, y: int, progress: float) -> int:
+        """A button sized to its text that fills up while held. Returns its width for the user."""
+        pad_side, pad_top = 30, 16
+        label, label_rect = self._label_user(text, left + pad_side, y + pad_top,
+                                             FONT_MEDIUM, COLORS['text_primary'])
+        pill = Rect(label_rect.x - pad_top, label_rect.y - pad_side,
+                    label_rect.width + pad_top * 2, label_rect.height + pad_side * 2)
+        scene.boxes.append(Box(*pill, COLORS['bg_elevated'], 12))
+        if progress > 0:
+            filled = (pill.x, pill.y, pill.width, max(24, int(pill.height * progress)))
+            scene.boxes.append(Box(*filled, COLORS['accent'], 12))
+        scene.labels.append(label)
+        self.menu_button_rects[key] = pill
+        return pill.height
+
     def _step_screen(self, scene: Scene, title: str, button: str, button_key: str,
                      lines: tuple = (), benefits: tuple = (), hold_progress: float = 0.0,
                      matrix: Optional[list] = None, hint: str = '', fallback: tuple = ()):
@@ -585,18 +620,7 @@ class Renderer:
             y += 42
 
         if button:
-            # The one button, sized to its text. Held ones fill up while held.
-            pad_side, pad_top = 30, 16
-            label, label_rect = self._label_user(button, left + pad_side, y + 24 + pad_top,
-                                                 FONT_MEDIUM, COLORS['text_primary'])
-            pill = Rect(label_rect.x - pad_top, label_rect.y - pad_side,
-                        label_rect.width + pad_top * 2, label_rect.height + pad_side * 2)
-            scene.boxes.append(Box(*pill, COLORS['bg_elevated'], 12))
-            if hold_progress > 0:
-                filled = (pill.x, pill.y, pill.width, max(24, int(pill.height * hold_progress)))
-                scene.boxes.append(Box(*filled, COLORS['accent'], 12))
-            scene.labels.append(label)
-            self.menu_button_rects[button_key] = pill
+            self._hold_button(scene, button_key, button, left, y + 24, hold_progress)
 
         # Right: the code to scan, or two lines of text when no code can be made.
         column = 870
@@ -620,8 +644,11 @@ class Renderer:
             ('separator',),
             ('button', 'auto_pause', f'Auto-pause: {ctx.auto_pause_minutes} min', COLORS['bg_elevated']),
             ('button', 'progress_expiry', f'Remember: {ctx.progress_expiry_hours} hrs', COLORS['bg_elevated']),
-            ('separator',),
         ]
+        if ctx.error_reports is not None:
+            items.append(('button', 'error_reports',
+                          f'Error reports: {"on" if ctx.error_reports else "off"}', COLORS['bg_elevated']))
+        items.append(('separator',))
         # The update button says what it is doing, or how it ended
         items.append(('button', 'check_update', ctx.update_label, COLORS['bg_elevated']))
         items += [

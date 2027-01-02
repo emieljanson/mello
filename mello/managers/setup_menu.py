@@ -51,6 +51,9 @@ WIFI_SETUP_MARKER = Path('/tmp/mello-wifi-setup')
 
 # How long the self-opened Soloist prompt may stay up without being touched.
 _SPOTIFY_PROMPT_TIMEOUT = 180
+# The error report question gives the speaker back sooner: a child may just
+# want its music.
+_REPORT_QUESTION_TIMEOUT = 45
 # How long "Hold to close" must be held: long enough that a child's tap or
 # swipe does not close it by accident.
 PROMPT_HOLD_SECONDS = 3.0
@@ -128,6 +131,8 @@ class SetupMenu:
         self.spotify_prompt_active = False
         self._spotify_prompt_since = 0.0
         self._prompt_hold_start: Optional[float] = None
+        self._report_answer: Optional[str] = None    # the button being held
+        self._report_question_since = 0.0
 
         self.state = MenuState.CLOSED
         self.scroll_offset: int = 0  # pixels scrolled in current menu screen
@@ -241,6 +246,13 @@ class SetupMenu:
 
     def handle_press(self, pos, button_rects: dict):
         """A finger went down while the menu is open."""
+        if self.state == MenuState.REPORT_QUESTION:
+            for key in ('report_yes', 'report_no'):
+                if key in button_rects and button_rects[key].collidepoint(*pos):
+                    self._report_answer = key
+                    self._prompt_hold_start = self._report_question_since = time.time()
+                    self._on_invalidate()   # the button lights up at once
+            return
         rect = button_rects.get('prompt_close')
         if self.spotify_prompt_active and not self.spotify_switching and rect and rect.collidepoint(*pos):
             self._prompt_hold_start = time.time()
@@ -262,8 +274,8 @@ class SetupMenu:
 
     def handle_tap(self, pos, button_rects: dict):
         """Handle a tap while the menu is open."""
-        if self.spotify_prompt_active:
-            return  # only the hold button does something here
+        if self.spotify_prompt_active or self.state == MenuState.REPORT_QUESTION:
+            return  # only the hold buttons do something here
         x, y = pos
 
         if 'close' in button_rects and button_rects['close'].collidepoint(x, y):
@@ -325,6 +337,9 @@ class SetupMenu:
             elif 'progress_expiry' in button_rects and button_rects['progress_expiry'].collidepoint(x, y):
                 hours = self.settings.cycle_progress_expiry()
                 self._on_toast(f'Remember progress: {hours} hrs')
+                self._on_invalidate()
+            elif 'error_reports' in button_rects and button_rects['error_reports'].collidepoint(x, y):
+                self.settings.set_error_reports(not self.settings.error_reports)
                 self._on_invalidate()
             elif 'volume' in button_rects and button_rects['volume'].collidepoint(x, y):
                 self.state = MenuState.VOLUME_LEVELS
@@ -454,6 +469,30 @@ class SetupMenu:
         self._show_spotify_screen()
         return True
 
+    def show_report_question(self) -> bool:
+        """Ask the owner, once, whether Mello may send error reports.
+
+        Both answers have to be held, so a child does not answer for a parent.
+        With nobody there it goes away and is back the next time the speaker
+        wakes. Nothing is sent until someone said yes; Settings can change it.
+        """
+        if self.is_open or not self.settings or not self.settings.error_reports_question_due:
+            return False
+        if self._no_key_yet:
+            return False                 # first let them finish setting up
+        logger.info('Setup menu: asking about error reports')
+        self.state = MenuState.REPORT_QUESTION
+        self._report_answer = None
+        self._prompt_hold_start = None
+        self._report_question_since = time.time()
+        self._on_invalidate()
+        return True
+
+    @property
+    def report_answer(self) -> Optional[str]:
+        """Which answer is being held now: 'report_yes', 'report_no' or None."""
+        return self._report_answer if self._prompt_hold_start is not None else None
+
     # What the three connect-Spotify screens say.
 
     @property
@@ -520,6 +559,17 @@ class SetupMenu:
 
     def update(self):
         """Called each frame to detect wifi-connect / update exit."""
+        if self.state == MenuState.REPORT_QUESTION:
+            if self._prompt_hold_start is not None:
+                if self.prompt_hold_progress >= 1.0:
+                    self.settings.set_error_reports(self._report_answer == 'report_yes')
+                    self.close()
+                else:
+                    self._on_invalidate()   # keep the button filling up
+            elif time.time() - self._report_question_since > _REPORT_QUESTION_TIMEOUT:
+                logger.info('Setup menu: error report question put away (unattended)')
+                self.close()
+
         if self.spotify_prompt_active:
             if self._prompt_hold_start is not None:
                 if self.prompt_hold_progress >= 1.0:

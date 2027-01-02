@@ -37,6 +37,8 @@ previous_run: dict = {'ended': 'clean', 'froze': False}
 # Called with (thread name, error type name) when a thread dies of an
 # uncaught error. Set by the app once analytics is up.
 on_thread_error: Optional[Callable[[str, str], None]] = None
+# Called after an uncaught error in the main thread, just before Mello stops.
+on_crash: Optional[Callable[[], None]] = None
 _stopping = False
 STOP_STUCK_AFTER = 3.0   # systemd kills the app after 5 s (TimeoutStopSec)
 
@@ -152,6 +154,11 @@ def _log_uncaught(exc_type, exc, tb):
         sys.__excepthook__(exc_type, exc, tb)
         return
     logger.critical('Uncaught error, Mello stops', exc_info=(exc_type, exc, tb))
+    if on_crash is not None:
+        try:
+            on_crash()
+        except Exception as e:
+            logger.debug(f'Could not report the crash: {e}')
 
 
 def _log_uncaught_in_thread(args: threading.ExceptHookArgs):
