@@ -19,6 +19,7 @@ from .config import (
     POSTHOG_API_KEY, POSTHOG_HOST, ANALYTICS_DISTINCT_ID,
     ANALYTICS_INCLUDE_CONTENT, ANALYTICS_USE_MACHINE_ID,
 )
+from . import in_use
 from .models import CatalogItem, NowPlaying
 from .api import NullPlayerAPI, SoloistAPI, CatalogManager
 from .api.play_orders import PlayOrders
@@ -61,6 +62,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
     _bt_seen_since = 0.0
     _next_health_report = float('inf')   # set when analytics starts
     _next_state_report = float('inf')
+    _last_touch_at = float('-inf')
     _next_state_event = 0.0
     
     def __init__(self, fullscreen: bool = False):
@@ -666,6 +668,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             f'touch_path={self.evdev_touch.device_path or "none"}'
         )
         self.sleep_manager.wake_up(reason)
+        in_use.mark()   # this touch does not reach the touch handling
         self._on_wake()
         # Someone touched the speaker awake: the moment to mention, a few
         # times at most, that it can switch to Spotify Soloist. Not when it
@@ -738,6 +741,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             self._pending_focus_uri is not None
         )
         
+        self._note_in_use()
         self._report_health_changes()
 
         if self.wifi_keeper.take_restored():

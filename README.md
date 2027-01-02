@@ -18,7 +18,7 @@ Kids swipe through album covers and tap to play. Parents control the music libra
 - **Progress memory** — Remembers where each album left off for up to 96 hours
 - **Bluetooth** — Connect wireless headphones or speakers
 - **WiFi setup** — Creates a hotspot for easy configuration, and gets back onto a known network by itself if WiFi drops
-- **Auto-updates** — Pulls latest changes from GitHub nightly
+- **Auto-updates** — Pulls latest changes from GitHub nightly, or once it is quiet after a night switched off
 - **No account needed on the device** — Authentication happens via Spotify on your phone
 
 ## Hardware

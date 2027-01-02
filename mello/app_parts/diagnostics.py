@@ -7,6 +7,7 @@ import os
 import time
 from typing import Optional
 
+from .. import in_use
 from ..managers.analytics import device_health
 from ..speaker_state import speaker_state
 from ..utils import run_async
@@ -99,6 +100,14 @@ class DiagnosticsMixin:
         if reason:
             self._disable_sleep_for_touch(reason)
     
+    def _note_in_use(self):
+        """Once per frame: while somebody listens or touches the screen, an
+        update waits (see in_use.py)."""
+        np = self.now_playing
+        if (np.playing or np.buffering or self.playback.has_pending_play
+                or time.monotonic() - self._last_touch_at < in_use.TOUCH_COUNTS):
+            in_use.mark()
+
     def _report_health_changes(self):
         """Once per frame: tell analytics about headphones coming and going,
         and send a health snapshot every few hours."""

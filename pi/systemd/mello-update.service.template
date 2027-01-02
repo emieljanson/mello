@@ -7,11 +7,14 @@ After=network-online.target time-sync.target
 Type=oneshot
 User=__USER__
 Environment=HOME=__HOME__
+# An update restarts the app, which stops the music: wait until nobody listens.
+ExecStartPre=-/bin/bash __HOME__/mello/pi/wait-until-quiet.sh
 # Right after boot (a night that was missed) WiFi may still be connecting.
 ExecStartPre=-/bin/bash -c 'for i in $(seq 45); do getent hosts github.com >/dev/null && exit 0; sleep 2; done'
-ExecStart=/bin/bash __HOME__/mello/pi/auto-update.sh
+ExecStart=/usr/bin/timeout -k 30 45m /bin/bash __HOME__/mello/pi/auto-update.sh
 StandardOutput=append:__HOME__/mello-update.log
 StandardError=append:__HOME__/mello-update.log
 # A hung update (pip, apt) would hold the update lock until the next reboot
-# and every later update would skip itself. Stop it instead.
-TimeoutStartSec=45min
+# and every later update would skip itself: `timeout` above stops it instead.
+# This limit also covers the wait for a quiet moment (3 hours at most).
+TimeoutStartSec=4h
