@@ -110,7 +110,7 @@ During installation, Mello asks if you'd like to share anonymous usage data. Thi
 
 ### Share Logs
 
-To have problems looked at, open the settings menu, tap **Share logs** and hold **yes**. From then on that speaker sends its log to the maker of Mello every few minutes. It is off by default. The log says what is tapped, what plays and what goes wrong, and includes names of music, WiFi networks and Bluetooth devices, but no passwords. It goes to [PostHog](https://posthog.com/), which keeps it for 14 days. Tap **Share logs** again to stop.
+To have problems looked at, open the settings menu, tap **Share logs** and hold **yes**. From then on that speaker sends its log to the maker of Mello every few minutes. It is off by default. The log says what is tapped, what plays and what goes wrong, and includes names of music, WiFi networks and Bluetooth devices, but no passwords. It also carries the name of the speaker and a code that tells it apart from other speakers. It goes to [PostHog](https://posthog.com/), which keeps it for 14 days. Tap **Share logs** again to stop.
 
 ## Spotify Soloist
 

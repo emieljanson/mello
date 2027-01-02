@@ -147,7 +147,10 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         )
         crash_log.on_thread_error = self.tracker.on_thread_crashed
         self._next_health_report = time.monotonic() + HEALTH_REPORT_EVERY
-        device_id = ANALYTICS_DISTINCT_ID or UsageTracker._get_device_id(ANALYTICS_USE_MACHINE_ID)
+        # Many speakers have the same hostname, so a log always names the machine too:
+        # without that, lines of different speakers can't be told apart. Only sent
+        # once the owner has switched on "Share logs".
+        device_id = ANALYTICS_DISTINCT_ID or UsageTracker._get_device_id(use_machine_id=True)
         self.log_uploader = LogUploader(
             LOG_FILE, POSTHOG_HOST, POSTHOG_API_KEY,
             is_enabled=lambda: self.settings.share_logs,
