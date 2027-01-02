@@ -161,6 +161,16 @@ def _whole_queue(context_uri: str, current: str, upcoming: list) -> bool:
     return order is not None and (order[1] or len(upcoming) >= _QUEUE_CAP - 5)
 
 
+def _show_ends_with(context_uri: str, last: str, seen: list) -> bool:
+    """Spotify's queue, as read from the show itself, stops at `last`.
+
+    Only when it is past the first steps (see _QUEUE_RETRY_S) and not as long
+    as a queue gets: then there may be more that does not fit in it.
+    """
+    return (_is_show(context_uri) and bool(seen) and seen[-1] == last
+            and _QUEUE_BROADCAST_CAP < len(seen) - 1 < _QUEUE_CAP - 5)
+
+
 def _playable(item: Optional[dict]) -> Optional[dict]:
     """Soloist briefly reports an item with an empty URI while it switches."""
     if isinstance(item, dict) and item.get('uri'):
@@ -1466,6 +1476,11 @@ class SoloistAPI:
                 index = order.index(follows)   # what Spotify itself plays next
             elif last in order and order.index(last) + 1 < len(order):
                 index = order.index(last) + 1
+            elif order and _show_ends_with(context, last, seen):
+                # Skipping back to `last` to find nothing behind it took 8 s
+                # more, and played the episode that had just ended again.
+                logger.info('Soloist: that was the last episode, going round to the first')
+                index = 0
             else:
                 index = None
             if index is not None:
