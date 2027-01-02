@@ -259,7 +259,7 @@ class UsageTracker:
         elif np.position < near and self._repeat_at > np.duration - near:
             self._repeat_plays += 1
             if self._repeat_plays == REPEATS_REPORTED:
-                kind = next((k for k in ('playlist', 'show') if k in (np.context_uri or '')), 'album')
+                kind = next((k for k in ('playlist', 'show') if f':{k}:' in (np.context_uri or '')), 'album')
                 known = self.tracks_known(np.context_uri or '')
                 logger.warning(f'REPEAT | "{np.track_name}" {self._repeat_plays}x in a row '
                                f'| tracks known: {known if known is not None else "?"}')
