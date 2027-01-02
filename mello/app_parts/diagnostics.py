@@ -14,6 +14,8 @@ logger = logging.getLogger('mello.app')
 
 HEALTH_REPORT_EVERY = 6 * 3600   # seconds between device_health events
 PROBLEM_REPORT_EVERY = 3600      # at most this often, seconds
+# Starting PostHog takes ~7 s on a Pi 3; a crash before that waits for it.
+CRASH_FLUSH_TIMEOUT = 15
 PROBLEM_REPORT_FIRST = 300       # a child's speaker is often on only briefly
 
 
@@ -119,9 +121,15 @@ class DiagnosticsMixin:
             self._next_health_report = time.monotonic() + HEALTH_REPORT_EVERY
             run_async(lambda: self.tracker.on_health(device_health()))
 
+        self._report_problems_if_due()
+
+    def _report_problems_if_due(self):
+        """Also called while the screen is off: problems at night count too."""
         if time.monotonic() >= self._next_problem_report and self.problem_log.pending:
             self._next_problem_report = time.monotonic() + PROBLEM_REPORT_EVERY
-            run_async(self._send_problem_report)
+            # Not in the background: it only queues, and a shutdown right
+            # after it must find everything in the queue.
+            self._send_problem_report()
 
     def _send_problem_report(self):
         """Tell analytics where in the code things went wrong (problem_log.py)."""
@@ -132,7 +140,8 @@ class DiagnosticsMixin:
     def _send_crash_report(self):
         """Mello is about to stop on an uncaught error: this is the last chance."""
         self._send_problem_report()
-        self.tracker.flush()
+        if self.settings.error_reports:
+            self.tracker.flush(CRASH_FLUSH_TIMEOUT)
 
     def _log_fps_if_due(self, target_fps: int):
         """Log FPS stats periodically and warn on drops."""

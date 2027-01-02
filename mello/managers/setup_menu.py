@@ -250,7 +250,7 @@ class SetupMenu:
             for key in ('report_yes', 'report_no'):
                 if key in button_rects and button_rects[key].collidepoint(*pos):
                     self._report_answer = key
-                    self._prompt_hold_start = self._report_question_since = time.time()
+                    self._prompt_hold_start = time.time()
                     self._on_invalidate()   # the button lights up at once
             return
         rect = button_rects.get('prompt_close')
@@ -339,8 +339,11 @@ class SetupMenu:
                 self._on_toast(f'Remember progress: {hours} hrs')
                 self._on_invalidate()
             elif 'error_reports' in button_rects and button_rects['error_reports'].collidepoint(x, y):
-                self.settings.set_error_reports(not self.settings.error_reports)
-                self._on_invalidate()
+                if self.settings.error_reports_question_due:
+                    self._open_report_question()     # not answered yet: explain it first
+                else:
+                    self.settings.set_error_reports(not self.settings.error_reports)
+                    self._on_invalidate()
             elif 'volume' in button_rects and button_rects['volume'].collidepoint(x, y):
                 self.state = MenuState.VOLUME_LEVELS
                 self.scroll_offset = 0
@@ -480,13 +483,16 @@ class SetupMenu:
             return False
         if self._no_key_yet:
             return False                 # first let them finish setting up
+        self._open_report_question()
+        return True
+
+    def _open_report_question(self):
         logger.info('Setup menu: asking about error reports')
         self.state = MenuState.REPORT_QUESTION
         self._report_answer = None
         self._prompt_hold_start = None
         self._report_question_since = time.time()
         self._on_invalidate()
-        return True
 
     @property
     def report_answer(self) -> Optional[str]:

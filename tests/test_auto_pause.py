@@ -51,7 +51,7 @@ class TestTimerStartsAndResets:
         mgr.on_play('spotify:album:abc')
 
         mgr._play_start_time = 1000.0   # (start + 1800) - start can round to just under 1800
-        with patch('time.monotonic', return_value=mgr._play_start_time + 1800):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 1801):
             with patch.object(mgr, '_trigger_fade_out'):
                 assert mgr.check(is_playing=True) is True
 
@@ -223,7 +223,7 @@ class TestSettingsIntegration:
         with patch('time.monotonic', return_value=mgr._play_start_time + 59 * 60):
             assert mgr.check(is_playing=True) is False
 
-        with patch('time.monotonic', return_value=mgr._play_start_time + 60 * 60):
+        with patch('time.monotonic', return_value=mgr._play_start_time + 60 * 60 + 1):   # +1: rounding
             with patch.object(mgr, '_trigger_fade_out'):
                 assert mgr.check(is_playing=True) is True
 

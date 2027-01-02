@@ -108,7 +108,7 @@ To close the menu, tap the **✕** in the top-right corner.
 
 During installation, Mello asks if you'd like to share anonymous usage data. This helps improve the project. Only session-level events are collected (play/pause, sleep/wake) — no personal data or music choices. The choice is made once during setup.
 
-Mello also asks once, on its screen, whether it may send **error reports**. Nothing is sent until someone holds "yes", and **Error reports** in the settings menu turns it on or off later. A report says where in Mello's code something went wrong, how often, and which steps came before it. It never contains the log itself, music, names, or WiFi and Bluetooth details. Reports are linked to the same device ID as the usage data.
+Mello also asks on its screen whether it may send **error reports**. If nobody answers, the question returns at a later wake; a factory reset asks again. Nothing is sent until someone holds "yes", and **Error reports** in the settings menu turns it on or off later. A report says where in Mello's code something went wrong, how often, and which steps came before it. It never contains the log itself, music, names, or WiFi and Bluetooth details. Like the usage data, a report carries the device ID, Mello's version, the type of processor and the time.
 
 ## Spotify Soloist
 

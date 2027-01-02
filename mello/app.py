@@ -77,6 +77,8 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
 
     def _init_components(self):
         """Initialize all application components."""
+        self.problem_log = ProblemLog()      # first: problems while starting count too
+        logging.getLogger().addHandler(self.problem_log)
         self.app_version_label = get_runtime_version_label()
         logger.info(f'App version: {self.app_version_label}')
 
@@ -147,8 +149,6 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         )
         crash_log.on_thread_error = self.tracker.on_thread_crashed
         self._next_health_report = time.monotonic() + HEALTH_REPORT_EVERY
-        self.problem_log = ProblemLog()
-        logging.getLogger().addHandler(self.problem_log)
         self._next_problem_report = time.monotonic() + PROBLEM_REPORT_FIRST
         crash_log.on_crash = self._send_crash_report
         
@@ -570,6 +570,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
                 if now - state['sleep_check'] < 0.2:
                     return True
                 state['sleep_check'] = now
+                self._report_problems_if_due()
                 if self.evdev_touch.wake_event.is_set():
                     self.evdev_touch.wake_event.clear()
                     keys = [e.key for e in self.evdev_touch.take_events() if e.kind == 'key']

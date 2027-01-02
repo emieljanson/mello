@@ -64,7 +64,7 @@ class ProblemLog(logging.Handler):
         if record.exc_info and record.exc_info[0]:
             error = record.exc_info[0].__name__
             frames = self._frames(record.exc_info[2])
-        key = (place, error, frames[-1] if frames else '')
+        key = (place, record.levelno, error, frames[-1] if frames else '')
         problem = self._problems.get(key)
         if problem:
             problem['count'] += 1
