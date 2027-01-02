@@ -149,6 +149,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             engine=SPOTIFY_ENGINE,
             ui='slint',
         )
+        self.tracker.tracks_known = self._tracks_known
         crash_log.on_thread_error = self.tracker.on_thread_crashed
         self._next_health_report = time.monotonic() + HEALTH_REPORT_EVERY
         self._next_state_report = time.monotonic() + STATE_REPORT_AFTER

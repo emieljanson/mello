@@ -4,6 +4,7 @@ Usage Analytics - Tracks listening sessions via PostHog.
 Events fired:
   - session_start    Music starts playing (album, artist)
   - playback_waited  Loading took long: how long it was silent, and whether music came
+  - song_repeated    The same song played three times in a row (and how many its album has)
   - speaker_state    Whether updates arrive, the code is unchanged, and power is fine
   - session_end      Music stops (duration, reason: pause/auto_pause/shutdown/switch)
   - track_changed    New track within same session (track name, artist)
@@ -44,7 +45,7 @@ import logging
 import platform
 from pathlib import Path
 from datetime import datetime
-from typing import Optional
+from typing import Callable, Optional
 
 from ..models import NowPlaying
 
@@ -57,6 +58,10 @@ FLUSH_TIMEOUT = 1.5
 
 # Loading for this long (seconds) is silence a child notices.
 LONG_WAIT = 3.0
+
+# The same song this many times in a row is worth a look: fine for a single,
+# wrong for an album of which Mello forgot the rest.
+REPEATS_REPORTED = 3
 
 HAS_POSTHOG = importlib.util.find_spec('posthog') is not None
 # Imported on first use, in the background (_PosthogLater): together with
@@ -143,6 +148,12 @@ class UsageTracker:
         self._was_playing = False
         self._waiting_since: Optional[float] = None   # loading since then
         self._started_at = time.monotonic()
+        # The song playing, how far it was, and how often it played in a row.
+        self._repeat_song: Optional[tuple] = None
+        self._repeat_at = 0
+        self._repeat_plays = 1
+        # Set by the app: how many tracks Mello knows of an album or playlist.
+        self.tracks_known: Callable[[str], Optional[int]] = lambda uri: None
 
         if not api_key:
             logger.info('Analytics: no API key, tracking disabled')
@@ -195,6 +206,7 @@ class UsageTracker:
         """Call every status refresh. Detects transitions and fires events."""
         is_playing = now_playing.playing
         now = time.monotonic()
+        self._watch_repeats(now_playing)
         if now_playing.buffering:
             # A song that is still loading is no pause: the session goes on.
             if self._waiting_since is None:
@@ -232,6 +244,31 @@ class UsageTracker:
             self._on_track_changed(now_playing)
 
         self._was_playing = is_playing
+
+    def _watch_repeats(self, np: NowPlaying):
+        """Count a song that starts again right after its own end."""
+        if np.paused or np.stopped:
+            self._repeat_at = 0   # what starts after this, somebody started
+            return
+        if not np.playing or not np.track_uri or np.duration <= 0:
+            return
+        song = (np.context_uri, np.track_uri)
+        near = min(10_000, np.duration / 4)   # ms; the status comes now and then
+        if song != self._repeat_song:
+            self._repeat_song, self._repeat_plays = song, 1
+        elif np.position < near and self._repeat_at > np.duration - near:
+            self._repeat_plays += 1
+            if self._repeat_plays == REPEATS_REPORTED:
+                kind = next((k for k in ('playlist', 'show') if f':{k}:' in (np.context_uri or '')), 'album')
+                known = self.tracks_known(np.context_uri or '')
+                logger.warning(f'REPEAT | "{np.track_name}" {self._repeat_plays}x in a row '
+                               f'| tracks known: {known if known is not None else "?"}')
+                if self._enabled:
+                    self._capture('song_repeated', {
+                        'content_type': kind,
+                        'tracks_known': known,
+                    })
+        self._repeat_at = np.position
 
     def on_app_started(self, catalog_size: int = 0, previous_run: Optional[dict] = None):
         """Call once at startup.

@@ -338,3 +338,62 @@ def test_slint_that_cannot_load_is_reported(tracker, monkeypatch):
     main_module._report_screen_error(main_module.logging.getLogger("t"),
                                      ScreenUnavailable(f"os error at {long_path}: no seat"))
     assert last(tracker, "slint_fallback")["error"].endswith("os error at winit-0.30.13/src/x.rs:1: no seat")
+
+
+# -- the same song over and over ------------------------------------------
+
+def _play_through(tracker, uri, times, context='spotify:album:a', duration=60_000):
+    for _ in range(times):
+        for position in (500, 20_000, 40_000, duration - 800):
+            tracker.update(NowPlaying(playing=True, stopped=False, context_uri=context, track_uri=uri,
+                                      track_name=uri, position=position, duration=duration))
+
+
+def test_song_three_times_in_a_row_is_reported_once(tracker):
+    tracker.tracks_known = lambda uri: 12
+    _play_through(tracker, 't1', 2)
+    assert 'song_repeated' not in names(tracker)
+    _play_through(tracker, 't1', 4)
+    assert names(tracker).count('song_repeated') == 1
+    assert last(tracker, 'song_repeated')['tracks_known'] == 12
+    assert last(tracker, 'song_repeated')['content_type'] == 'album'
+
+
+def test_album_going_round_and_going_back_are_no_repeats(tracker):
+    for _ in range(4):
+        _play_through(tracker, 't1', 1)
+        _play_through(tracker, 't2', 1)
+    for _ in range(5):   # back to the start halfway: the child wants it again
+        for position in (500, 30_000):
+            tracker.update(NowPlaying(playing=True, stopped=False, context_uri='spotify:album:a',
+                                      track_uri='t3', position=position, duration=60_000))
+    assert 'song_repeated' not in names(tracker)
+
+
+def test_repeat_survives_loading_between_plays(tracker):
+    for _ in range(3):
+        _play_through(tracker, 't1', 1)
+        tracker.update(NowPlaying(stopped=False, context_uri='spotify:album:a', track_uri='t1'))
+    assert last(tracker, 'song_repeated')['tracks_known'] is None
+
+
+def test_tracks_known_comes_from_the_saved_order():
+    from mello.api.play_orders import PlayOrders
+    orders = PlayOrders()
+    orders.put('spotify:album:a', ['spotify:track:1', 'spotify:track:2'])
+    app = SimpleNamespace(api=SimpleNamespace(play_orders=orders))
+    assert Mello._tracks_known(app, 'spotify:album:a') == 2
+    assert Mello._tracks_known(app, 'spotify:album:b') is None
+    assert Mello._tracks_known(SimpleNamespace(api=object()), 'spotify:album:a') is None
+
+
+def test_played_again_after_a_pause_is_no_repeat(tracker):
+    for _ in range(4):
+        _play_through(tracker, 't1', 1)
+        tracker.update(NowPlaying(paused=True, stopped=False, context_uri='spotify:album:a', track_uri='t1'))
+    assert 'song_repeated' not in names(tracker)
+
+
+def test_repeated_episode_says_it_is_a_show(tracker):
+    _play_through(tracker, 'e1', 3, context='spotify:show:s')
+    assert last(tracker, 'song_repeated')['content_type'] == 'show'
