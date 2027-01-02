@@ -385,3 +385,15 @@ def test_tracks_known_comes_from_the_saved_order():
     assert Mello._tracks_known(app, 'spotify:album:a') == 2
     assert Mello._tracks_known(app, 'spotify:album:b') is None
     assert Mello._tracks_known(SimpleNamespace(api=object()), 'spotify:album:a') is None
+
+
+def test_played_again_after_a_pause_is_no_repeat(tracker):
+    for _ in range(4):
+        _play_through(tracker, 't1', 1)
+        tracker.update(NowPlaying(paused=True, stopped=False, context_uri='spotify:album:a', track_uri='t1'))
+    assert 'song_repeated' not in names(tracker)
+
+
+def test_repeated_episode_says_it_is_a_show(tracker):
+    _play_through(tracker, 'e1', 3, context='spotify:show:s')
+    assert last(tracker, 'song_repeated')['content_type'] == 'show'

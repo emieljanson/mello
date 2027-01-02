@@ -247,6 +247,9 @@ class UsageTracker:
 
     def _watch_repeats(self, np: NowPlaying):
         """Count a song that starts again right after its own end."""
+        if np.paused or np.stopped:
+            self._repeat_at = 0   # what starts after this, somebody started
+            return
         if not np.playing or not np.track_uri or np.duration <= 0:
             return
         song = (np.context_uri, np.track_uri)
@@ -256,12 +259,13 @@ class UsageTracker:
         elif np.position < near and self._repeat_at > np.duration - near:
             self._repeat_plays += 1
             if self._repeat_plays == REPEATS_REPORTED:
+                kind = next((k for k in ('playlist', 'show') if k in (np.context_uri or '')), 'album')
                 known = self.tracks_known(np.context_uri or '')
                 logger.warning(f'REPEAT | "{np.track_name}" {self._repeat_plays}x in a row '
                                f'| tracks known: {known if known is not None else "?"}')
                 if self._enabled:
                     self._capture('song_repeated', {
-                        'content_type': 'playlist' if 'playlist' in (np.context_uri or '') else 'album',
+                        'content_type': kind,
                         'tracks_known': known,
                     })
         self._repeat_at = np.position
