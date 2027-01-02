@@ -567,6 +567,15 @@ def test_nightly_update_catches_up_and_cannot_hang_forever():
     assert '*.timer' in (ROOT / 'pi/auto-update.sh').read_text()
 
 
+def test_update_log_belongs_to_the_user_not_root():
+    service = (ROOT / 'pi/systemd/mello-update.service.template').read_text()
+    pre = [l for l in service.splitlines() if l.startswith('ExecStartPre=')]
+    # '+' = as root; first, so before anything that takes long
+    assert pre[0] == 'ExecStartPre=-+/bin/chown __USER__: __HOME__/mello-update.log'
+    setup = (ROOT / 'pi/setup.sh').read_text()
+    assert setup.index('touch ~/mello-update.log') < setup.index('enable --now mello-update.timer')
+
+
 def test_manual_update_is_stopped_if_it_hangs(tmp_path, monkeypatch):
     from mello.managers import setup_menu as sm
     monkeypatch.setattr(sm.shutil, 'which', lambda name: '/usr/bin/systemd-run')
