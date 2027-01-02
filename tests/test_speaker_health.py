@@ -8,6 +8,7 @@ import pytest
 from mello import crash_log
 from mello.app import Mello, HEALTH_REPORT_EVERY
 from mello.managers import analytics as analytics_module
+from mello.models import NowPlaying
 from mello.managers.wifi_keeper import WifiKeeper, OFFLINE_GRACE, signal_dbm
 
 
@@ -212,6 +213,10 @@ def _app(tracker):
     app._now_playing_lock = threading.Lock()
     app._now_playing = SimpleNamespace(playing=True)
     app._next_health_report = time.monotonic() + HEALTH_REPORT_EVERY
+    app._next_state_report = time.monotonic() + HEALTH_REPORT_EVERY
+    app._next_state_event = 0.0
+    app.settings = SimpleNamespace(auto_pause_minutes=30)
+    app.catalog_manager = SimpleNamespace(items=[1, 2])
     return app
 
 
@@ -243,6 +248,59 @@ def test_health_snapshot_is_sent_every_few_hours(tracker, monkeypatch):
     assert "app_uptime_hours" in last(tracker, "device_health")
 
 
+def test_speaker_state_is_logged_every_hour_and_sent_less_often(tracker, monkeypatch, caplog):
+    monkeypatch.setattr("mello.app_parts.diagnostics.run_async", lambda fn: fn())
+    monkeypatch.setattr("mello.app_parts.diagnostics.speaker_state", lambda: {'update_result': 'ok'})
+    caplog.set_level('INFO')
+    app = _app(tracker)
+    for _ in range(3):
+        app._next_state_report = 0
+        app._report_health_changes()
+    assert names(tracker) == ["speaker_state"]
+    assert last(tracker, "speaker_state")["update_result"] == "ok"
+    assert caplog.text.count("SPEAKER | update_result=ok") == 3
+    assert "items=2" in caplog.text
+
+
+# -- loading is not pausing -------------------------------------------------
+
+def _play(tracker, clock, *steps):
+    for seconds, state, track in steps:
+        tracker.update(NowPlaying(playing=state == 'playing', paused=state == 'paused', stopped=False,
+                                  context_uri='spotify:album:a', track_name=track))
+        clock[0] += seconds
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(analytics_module.time, 'monotonic', lambda: now[0])
+    return now
+
+
+def test_a_song_that_loads_does_not_end_the_session(tracker, clock):
+    _play(tracker, clock, (100, 'playing', 'a'), (1, 'loading', 'b'), (50, 'playing', 'b'), (1, 'paused', 'b'))
+    assert names(tracker) == ['session_start', 'session_end']
+    assert last(tracker, 'session_end')['duration_seconds'] == 151
+
+
+def test_long_silence_while_listening_is_reported(tracker, clock):
+    _play(tracker, clock, (100, 'playing', 'a'), (8, 'loading', 'b'), (1, 'playing', 'b'))
+    props = last(tracker, 'playback_waited')
+    assert (props['seconds'], props['music_came'], props['while_listening']) == (8.0, True, True)
+
+
+def test_music_that_never_came_is_reported(tracker, clock):
+    _play(tracker, clock, (1, 'paused', 'a'), (12, 'loading', 'a'), (1, 'paused', 'a'))
+    props = last(tracker, 'playback_waited')
+    assert (props['seconds'], props['music_came'], props['while_listening']) == (12.0, False, False)
+
+
+def test_silence_is_in_the_log_also_without_analytics(clock, caplog):
+    _play(analytics_module.UsageTracker(api_key=''), clock, (5, 'loading', 'a'), (1, 'playing', 'a'))
+    assert 'SILENCE | 5.0s of loading, then music' in caplog.text
+
+
 # -- which speakers could lose Pygame --------------------------------------
 
 def test_every_event_says_the_cpu_architecture(tracker, monkeypatch):
@@ -271,3 +329,7 @@ def test_slint_that_cannot_load_is_reported(tracker, monkeypatch):
     assert "armv7l" in props["error"] and props["error"].startswith("ImportError")
     assert props["fallback"] == "screen_message"
     assert sent == ["flushed"]
+    long_path = '/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/winit-0.30.13/src/x.rs:1'
+    main_module._report_screen_error(main_module.logging.getLogger("t"),
+                                     ScreenUnavailable(f"os error at {long_path}: no seat"))
+    assert last(tracker, "slint_fallback")["error"].endswith("os error at winit-0.30.13/src/x.rs:1: no seat")

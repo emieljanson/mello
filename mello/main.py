@@ -8,6 +8,7 @@ Usage:
     python -m mello --mock       # Mock mode (UI testing)
 """
 import os
+import re
 import sys
 import logging
 from logging.handlers import RotatingFileHandler
@@ -265,7 +266,9 @@ def _report_screen_error(logger: logging.Logger, error: Exception):
             engine=SPOTIFY_ENGINE,
             ui='none',
         )
-        tracker.on_slint_fallback(f'{type(error.__cause__ or error).__name__}: {error}'[:200])
+        # Without the long paths of Slint's sources: they pushed the cause itself out.
+        text = re.sub(r'/\S*/registry/src/[^/\s]+/', '', str(error))
+        tracker.on_slint_fallback(f'{type(error.__cause__ or error).__name__}: {text}'[:400])
         tracker.flush()
     except Exception as e:
         logger.warning(f'Could not report the screen error: {e}')

@@ -106,7 +106,7 @@ To close the menu, tap the **✕** in the top-right corner.
 
 ### Usage Data
 
-During installation, Mello asks if you'd like to share anonymous usage data. This helps improve the project. Only session-level events are collected (play/pause, sleep/wake) — no personal data or music choices. The choice is made once during setup.
+During installation, Mello asks if you'd like to share anonymous usage data. This helps improve the project. Only events without personal data or music choices are collected: play/pause, sleep/wake, and how the speaker is doing (long loading, WiFi drops, updates, power). The choice is made once during setup.
 
 ### Share Logs
 

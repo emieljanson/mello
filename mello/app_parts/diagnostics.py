@@ -8,11 +8,14 @@ import time
 from typing import Optional
 
 from ..managers.analytics import device_health
+from ..speaker_state import speaker_state
 from ..utils import run_async
 
 logger = logging.getLogger('mello.app')
 
 HEALTH_REPORT_EVERY = 6 * 3600   # seconds between device_health events
+STATE_REPORT_AFTER = 60          # first one after starting, when starting no longer needs the CPU
+STATE_REPORT_EVERY = 3600        # in the log; to analytics every HEALTH_REPORT_EVERY
 
 
 class DiagnosticsMixin:
@@ -116,6 +119,24 @@ class DiagnosticsMixin:
         if time.monotonic() >= self._next_health_report:
             self._next_health_report = time.monotonic() + HEALTH_REPORT_EVERY
             run_async(lambda: self.tracker.on_health(device_health()))
+        if time.monotonic() >= self._next_state_report:
+            now = time.monotonic()
+            self._next_state_report = now + STATE_REPORT_EVERY
+            send = now >= self._next_state_event
+            if send:
+                self._next_state_event = now + HEALTH_REPORT_EVERY
+            run_async(lambda: self._report_speaker_state(send))
+
+    def _report_speaker_state(self, send: bool):
+        state = speaker_state()
+        rest = {
+            **device_health(),
+            'auto_pause_minutes': self.settings.auto_pause_minutes,
+            'items': len(self.catalog_manager.items),
+        }
+        logger.info('SPEAKER | ' + ' | '.join(f'{k}={v}' for k, v in {**state, **rest}.items()))
+        if send:
+            self.tracker.on_speaker_state(state)
 
     def _log_fps_if_due(self, target_fps: int):
         """Log FPS stats periodically and warn on drops."""
