@@ -3,6 +3,8 @@ Usage Analytics - Tracks listening sessions via PostHog.
 
 Events fired:
   - session_start    Music starts playing (album, artist)
+  - playback_waited  Loading took long: how long it was silent, and whether music came
+  - speaker_state    Whether updates arrive, the code is unchanged, and power is fine
   - session_end      Music stops (duration, reason: pause/auto_pause/shutdown/switch)
   - track_changed    New track within same session (track name, artist)
   - app_started      Mello boots up (and how the previous run ended)
@@ -52,6 +54,9 @@ logger = logging.getLogger(__name__)
 # shutdown() waits for it without a limit, while systemd kills Mello 5 s after
 # asking it to stop (seen on a speaker without WiFi: 4 s spent here).
 FLUSH_TIMEOUT = 1.5
+
+# Loading for this long (seconds) is silence a child notices.
+LONG_WAIT = 3.0
 
 HAS_POSTHOG = importlib.util.find_spec('posthog') is not None
 # Imported on first use, in the background (_PosthogLater): together with
@@ -135,6 +140,8 @@ class UsageTracker:
     ):
         self._enabled = False
         self._posthog = None
+        self._was_playing = False
+        self._waiting_since: Optional[float] = None   # loading since then
         self._started_at = time.monotonic()
 
         if not api_key:
@@ -168,7 +175,6 @@ class UsageTracker:
         }
 
         # Session state
-        self._was_playing = False
         self._session_start: Optional[float] = None
         self._session_context: Optional[str] = None
         self._session_album: Optional[str] = None
@@ -187,10 +193,26 @@ class UsageTracker:
 
     def update(self, now_playing: NowPlaying):
         """Call every status refresh. Detects transitions and fires events."""
+        is_playing = now_playing.playing
+        now = time.monotonic()
+        if now_playing.buffering:
+            # A song that is still loading is no pause: the session goes on.
+            if self._waiting_since is None:
+                self._waiting_since = now
+            return
+        waited = 0.0 if self._waiting_since is None else now - self._waiting_since
+        self._waiting_since = None
+        if waited >= LONG_WAIT:
+            logger.warning(f'SILENCE | {waited:.1f}s of loading, then '
+                           + ('music' if is_playing else 'nothing') + f' | "{now_playing.track_name}"')
         if not self._enabled:
             return
-
-        is_playing = now_playing.playing
+        if waited >= LONG_WAIT:
+            self._capture('playback_waited', {
+                'seconds': round(waited, 1),
+                'music_came': is_playing,
+                'while_listening': self._was_playing,
+            })
 
         # State transition: started playing
         if is_playing and not self._was_playing:
@@ -374,6 +396,12 @@ class UsageTracker:
         if not self._enabled:
             return
         self._capture('slint_fallback', {'error': error, 'fallback': fallback})
+
+    def on_speaker_state(self, state: dict):
+        """Updates, power and code of this speaker (see speaker_state.py)."""
+        if not self._enabled:
+            return
+        self._capture('speaker_state', state)
 
     def on_health(self, health: dict):
         """Periodic snapshot (see ``device_health``), so crash counts can be

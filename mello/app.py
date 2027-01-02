@@ -33,7 +33,7 @@ from .controllers import VolumeController, PlaybackController
 from .ui import Bitmaps, ImageCache, Renderer, RenderContext
 from .ui.slint_display import SlintDisplay
 from .ui import boot_logo
-from .app_parts.diagnostics import DiagnosticsMixin, HEALTH_REPORT_EVERY  # noqa: F401 (re-exported)
+from .app_parts.diagnostics import DiagnosticsMixin, HEALTH_REPORT_EVERY, STATE_REPORT_AFTER  # noqa: F401 (re-exported)
 from .app_parts.spotify_sync import SpotifySyncMixin
 from .app_parts.touch_input import TouchInputMixin
 from .app_parts.focus_playback import FocusPlaybackMixin
@@ -60,6 +60,8 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
     _bt_seen: Optional[str] = None
     _bt_seen_since = 0.0
     _next_health_report = float('inf')   # set when analytics starts
+    _next_state_report = float('inf')
+    _next_state_event = 0.0
     
     def __init__(self, fullscreen: bool = False):
         # Restore display before Slint takes over the screen. A previous run
@@ -147,6 +149,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         )
         crash_log.on_thread_error = self.tracker.on_thread_crashed
         self._next_health_report = time.monotonic() + HEALTH_REPORT_EVERY
+        self._next_state_report = time.monotonic() + STATE_REPORT_AFTER
         # Many speakers have the same hostname, so a log always names the machine too:
         # without that, lines of different speakers can't be told apart. Only sent
         # once the owner has switched on "Share logs".
