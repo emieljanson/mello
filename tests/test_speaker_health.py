@@ -248,18 +248,30 @@ def test_health_snapshot_is_sent_every_few_hours(tracker, monkeypatch):
     assert "app_uptime_hours" in last(tracker, "device_health")
 
 
-def test_speaker_state_is_logged_every_hour_and_sent_less_often(tracker, monkeypatch, caplog):
+@pytest.fixture
+def clock(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(analytics_module.time, 'monotonic', lambda: now[0])
+    return now
+
+
+def test_speaker_state_is_logged_every_hour_and_sent_every_six(tracker, clock, monkeypatch, caplog):
     monkeypatch.setattr("mello.app_parts.diagnostics.run_async", lambda fn: fn())
     monkeypatch.setattr("mello.app_parts.diagnostics.speaker_state", lambda: {'update_result': 'ok'})
     caplog.set_level('INFO')
     app = _app(tracker)
-    for _ in range(3):
-        app._next_state_report = 0
+    app._next_health_report = float('inf')
+    app._next_state_report = clock[0] + 60
+    app._report_health_changes()
+    assert "SPEAKER" not in caplog.text
+    clock[0] += 60
+    for _ in range(7 * 60):              # every minute for just under 7 hours
         app._report_health_changes()
-    assert names(tracker) == ["speaker_state"]
-    assert last(tracker, "speaker_state")["update_result"] == "ok"
-    assert caplog.text.count("SPEAKER | update_result=ok") == 3
+        clock[0] += 60
+    assert caplog.text.count("SPEAKER | update_result=ok") == 7
     assert "items=2" in caplog.text
+    assert names(tracker) == ["speaker_state"] * 2
+    assert last(tracker, "speaker_state")["update_result"] == "ok"
 
 
 # -- loading is not pausing -------------------------------------------------
@@ -269,13 +281,6 @@ def _play(tracker, clock, *steps):
         tracker.update(NowPlaying(playing=state == 'playing', paused=state == 'paused', stopped=False,
                                   context_uri='spotify:album:a', track_name=track))
         clock[0] += seconds
-
-
-@pytest.fixture
-def clock(monkeypatch):
-    now = [1000.0]
-    monkeypatch.setattr(analytics_module.time, 'monotonic', lambda: now[0])
-    return now
 
 
 def test_a_song_that_loads_does_not_end_the_session(tracker, clock):

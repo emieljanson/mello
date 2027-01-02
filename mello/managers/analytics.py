@@ -200,16 +200,16 @@ class UsageTracker:
             if self._waiting_since is None:
                 self._waiting_since = now
             return
-        waited = 0.0 if self._waiting_since is None else round(now - self._waiting_since, 1)
+        waited = 0.0 if self._waiting_since is None else now - self._waiting_since
         self._waiting_since = None
         if waited >= LONG_WAIT:
-            logger.warning(f'SILENCE | {waited}s of loading, then '
+            logger.warning(f'SILENCE | {waited:.1f}s of loading, then '
                            + ('music' if is_playing else 'nothing') + f' | "{now_playing.track_name}"')
         if not self._enabled:
             return
         if waited >= LONG_WAIT:
             self._capture('playback_waited', {
-                'seconds': waited,
+                'seconds': round(waited, 1),
                 'music_came': is_playing,
                 'while_listening': self._was_playing,
             })
