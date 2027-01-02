@@ -9,7 +9,7 @@ from typing import Optional, List
 
 from . import crash_log
 from .config import (
-    LOG_DIR,
+    LOG_DIR, LOG_FILE,
     SCREEN_WIDTH, SCREEN_HEIGHT,
     SPOTIFY_ENGINE, SOLOIST_WS, DIRECT_PLAY,
     SOLOIST_HOME, SOLOIST_DATA_DIR, ENGINE_SETUP_PORT,
@@ -24,6 +24,8 @@ from .api import NullPlayerAPI, SoloistAPI, CatalogManager
 from .api.play_orders import PlayOrders
 from .handlers import TouchHandler, EvdevTouchHandler, InputEvent
 from .managers import SleepManager, SmoothCarousel, PlayTimer, PerformanceMonitor, AnimationTimer, AutoPauseManager, SetupMenu, Settings, UsageTracker, BluetoothManager
+from .managers.analytics import pi_model
+from .managers.log_upload import LogUploader
 from .managers.engine_setup import EngineSetup, PROMPT_BENEFITS, PROMPT_SCAN_HINT
 from .managers.track_cover import TrackCoverManager
 from .managers.wifi_keeper import WifiKeeper
@@ -145,6 +147,18 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         )
         crash_log.on_thread_error = self.tracker.on_thread_crashed
         self._next_health_report = time.monotonic() + HEALTH_REPORT_EVERY
+        # Many speakers have the same hostname, so a log always names the machine too:
+        # without that, lines of different speakers can't be told apart. Only sent
+        # once the owner has switched on "Share logs".
+        device_id = UsageTracker._get_device_id(use_machine_id=True)
+        self.log_uploader = LogUploader(
+            LOG_FILE, POSTHOG_HOST, POSTHOG_API_KEY,
+            is_enabled=lambda: self.settings.share_logs,
+            resource=lambda: {
+                'service.name': 'mello', 'service.version': self.app_version_label,
+                'device_id': device_id, 'pi_model': pi_model(),
+            },
+        )
         
         self.auto_pause = AutoPauseManager(
             on_pause=lambda: (self.tracker.on_auto_pause(), run_async(self.api.pause)),
@@ -278,6 +292,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             on_library_cleared=self._on_library_cleared,
             bluetooth_manager=self.bluetooth,
             on_volume_preview=self._preview_volume,
+            on_share_logs_changed=self.log_uploader.check_now,
             engine_setup=None if self.mock_mode else EngineSetup(
                 engine=SPOTIFY_ENGINE,
                 soloist_home=SOLOIST_HOME,
@@ -487,6 +502,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             # Start Bluetooth monitoring
             self.bluetooth.start_monitoring()
             self.wifi_keeper.start()
+            self.log_uploader.start()
         else:
             logger.info('Running in MOCK MODE')
             self._startup_ready = True
@@ -519,6 +535,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         self.tracker.on_shutdown()
         self.bluetooth.stop()
         self.wifi_keeper.stop()
+        self.log_uploader.stop()
         
         # Restore display before exit so next boot doesn't start with black screen
         if self.sleep_manager.is_sleeping:
@@ -880,6 +897,8 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             spotify_needs_pairing=self._spotify_needs_pairing(),
             home_connect_spotify=home_connect_spotify,
             menu_spotify_switching=self.setup_menu.spotify_switching,
+            share_answer=self.setup_menu.share_answer,
+            share_logs=self.settings.share_logs,
             auto_pause_minutes=self.settings.auto_pause_minutes,
             progress_expiry_hours=self.settings.progress_expiry_hours,
             app_version_label=(f'{self.app_version_label} · {self.setup_menu.update_problem}'

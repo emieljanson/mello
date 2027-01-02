@@ -108,6 +108,10 @@ To close the menu, tap the **✕** in the top-right corner.
 
 During installation, Mello asks if you'd like to share anonymous usage data. This helps improve the project. Only session-level events are collected (play/pause, sleep/wake) — no personal data or music choices. The choice is made once during setup.
 
+### Share Logs
+
+To have problems looked at, open the settings menu, tap **Share logs** and hold **yes**. From then on that speaker sends its log to the maker of Mello every few minutes. It is off by default. The log says what is tapped, what plays and what goes wrong, and includes names of music, WiFi networks and Bluetooth devices. Mello does not log passwords, and anything that looks like one is blanked. It also carries the name of the speaker and a code that tells it apart from other speakers. It goes to [PostHog](https://posthog.com/), which keeps it for 14 days. Tap **Share logs** again to stop.
+
 ## Spotify Soloist
 
 Mello plays Spotify through **Spotify Soloist**, Spotify's own headless Connect client. It needs a 64-bit Raspberry Pi OS and your own API key from Spotify; Mello downloads Soloist from Spotify itself.

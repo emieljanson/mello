@@ -65,7 +65,7 @@ class TouchHandler:
         
         if time.time() - self.start_time >= self.long_press_time:
             self.long_press_fired = True
-            logger.debug(f'Long press triggered at ({self.start_x}, {self.start_y})')
+            logger.info(f'Long press triggered at ({self.start_x}, {self.start_y})')
             return True
         
         return False
@@ -117,9 +117,9 @@ class TouchHandler:
             self.drag_offset = 0
             # Note: 'left'/'right' refer to user's view direction
             action = 'right' if dy > 0 else 'left'
-            logger.debug(f'Touch up: swipe {action}, dy={dy}px, velocity={velocity:.2f}px/ms, dt={dt:.0f}ms')
+            logger.info(f'Touch up: swipe {action}, dy={dy}px, velocity={velocity:.2f}px/ms, dt={dt:.0f}ms')
             return (action, velocity)
         
         self.drag_offset = 0
-        logger.debug(f'Touch up: tap at ({pos[0]}, {pos[1]}), dt={dt:.0f}ms')
+        logger.info(f'Touch up: tap at ({pos[0]}, {pos[1]}), dt={dt:.0f}ms')
         return ('tap', 0)

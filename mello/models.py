@@ -16,6 +16,7 @@ class MenuState(Enum):
     BT_LIST = auto()
     VOLUME_LEVELS = auto()
     SPOTIFY = auto()
+    SHARE_LOGS = auto()   # what sharing logs means, yes or no
 
 
 @dataclass

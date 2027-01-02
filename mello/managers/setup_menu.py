@@ -51,6 +51,8 @@ WIFI_SETUP_MARKER = Path('/tmp/mello-wifi-setup')
 
 # How long the self-opened Soloist prompt may stay up without being touched.
 _SPOTIFY_PROMPT_TIMEOUT = 180
+# Nobody answers on the Share logs screen.
+_SHARE_LOGS_TIMEOUT = 45
 # How long "Hold to close" must be held: long enough that a child's tap or
 # swipe does not close it by accident.
 PROMPT_HOLD_SECONDS = 3.0
@@ -114,12 +116,14 @@ class SetupMenu:
         bluetooth_manager=None,
         on_volume_preview: Optional[Callable[[int, str, int], None]] = None,
         engine_setup=None,
+        on_share_logs_changed: Callable[[], None] = lambda: None,
     ):
         self.catalog_manager = catalog_manager
         self.settings = settings
         self._on_toast = on_toast
         self._on_invalidate = on_invalidate
         self._on_library_cleared = on_library_cleared
+        self._on_share_logs_changed = on_share_logs_changed
         self.bluetooth = bluetooth_manager
         self._on_volume_preview = on_volume_preview
         # Key entry page for switching to Spotify Soloist (served only while
@@ -128,6 +132,8 @@ class SetupMenu:
         self.spotify_prompt_active = False
         self._spotify_prompt_since = 0.0
         self._prompt_hold_start: Optional[float] = None
+        self._share_answer: Optional[str] = None    # the button being held
+        self._share_logs_since = 0.0
 
         self.state = MenuState.CLOSED
         self.scroll_offset: int = 0  # pixels scrolled in current menu screen
@@ -241,6 +247,13 @@ class SetupMenu:
 
     def handle_press(self, pos, button_rects: dict):
         """A finger went down while the menu is open."""
+        if self.state == MenuState.SHARE_LOGS:
+            for key in ('share_yes', 'share_no'):
+                if key in button_rects and button_rects[key].collidepoint(*pos):
+                    self._share_answer = key
+                    self._prompt_hold_start = time.time()
+                    self._on_invalidate()   # the button lights up at once
+            return
         rect = button_rects.get('prompt_close')
         if self.spotify_prompt_active and not self.spotify_switching and rect and rect.collidepoint(*pos):
             self._prompt_hold_start = time.time()
@@ -262,8 +275,8 @@ class SetupMenu:
 
     def handle_tap(self, pos, button_rects: dict):
         """Handle a tap while the menu is open."""
-        if self.spotify_prompt_active:
-            return  # only the hold button does something here
+        if self.spotify_prompt_active or self.state == MenuState.SHARE_LOGS:
+            return  # only the hold buttons do something here
         x, y = pos
 
         if 'close' in button_rects and button_rects['close'].collidepoint(x, y):
@@ -326,6 +339,13 @@ class SetupMenu:
                 hours = self.settings.cycle_progress_expiry()
                 self._on_toast(f'Remember progress: {hours} hrs')
                 self._on_invalidate()
+            elif 'share_logs' in button_rects and button_rects['share_logs'].collidepoint(x, y):
+                if self.settings.share_logs:
+                    self.settings.set_share_logs(False)
+                    self._on_share_logs_changed()
+                    self._on_invalidate()
+                else:
+                    self._show_share_logs()
             elif 'volume' in button_rects and button_rects['volume'].collidepoint(x, y):
                 self.state = MenuState.VOLUME_LEVELS
                 self.scroll_offset = 0
@@ -454,6 +474,29 @@ class SetupMenu:
         self._show_spotify_screen()
         return True
 
+    def _show_share_logs(self):
+        """Say what sharing logs means, with a yes and a no to hold.
+
+        Switching on is never one tap: the log names music and networks, and
+        a child may be the one in this menu. Switching off is.
+        """
+        self.state = MenuState.SHARE_LOGS
+        self._share_answer = None
+        self._prompt_hold_start = None
+        self._share_logs_since = time.time()
+        self._on_invalidate()
+
+    def _back_to_main(self):
+        self.state = MenuState.MAIN
+        self.scroll_offset = 0
+        self._prompt_hold_start = None
+        self._on_invalidate()
+
+    @property
+    def share_answer(self) -> Optional[str]:
+        """Which answer is being held now: 'share_yes', 'share_no' or None."""
+        return self._share_answer if self._prompt_hold_start is not None else None
+
     # What the three connect-Spotify screens say.
 
     @property
@@ -520,6 +563,17 @@ class SetupMenu:
 
     def update(self):
         """Called each frame to detect wifi-connect / update exit."""
+        if self.state == MenuState.SHARE_LOGS:
+            if self._prompt_hold_start is not None:
+                if self.prompt_hold_progress >= 1.0:
+                    self.settings.set_share_logs(self._share_answer == 'share_yes')
+                    self._on_share_logs_changed()
+                    self._back_to_main()
+                else:
+                    self._on_invalidate()   # keep the button filling up
+            elif time.time() - self._share_logs_since > _SHARE_LOGS_TIMEOUT:
+                self.close()
+
         if self.spotify_prompt_active:
             if self._prompt_hold_start is not None:
                 if self.prompt_hold_progress >= 1.0:
@@ -1249,6 +1303,10 @@ class SetupMenu:
 
     def _factory_reset(self):
         """Full factory reset: catalog, settings, Spotify, Bluetooth, WiFi."""
+        # The next owner has not agreed to share logs: stop now, not at the restart.
+        if self.settings.share_logs:
+            self.settings.set_share_logs(False)
+            self._on_share_logs_changed()
         logger.info('Setup menu: Factory reset')
 
         # 1. Clear catalog and progress

@@ -529,6 +529,7 @@ def test_damaged_settings_file_does_not_stop_mello_from_starting(tmp_path):
 def test_factory_reset_on_soloist_removes_the_owners_key(tmp_path, monkeypatch):
     """A speaker that is given away must not keep the previous owner's key."""
     import mello.managers.setup_menu as sm
+    from mello.managers.settings import Settings
 
     home = tmp_path / 'soloist'
     (home / 'data').mkdir(parents=True)
@@ -557,13 +558,19 @@ def test_factory_reset_on_soloist_removes_the_owners_key(tmp_path, monkeypatch):
     monkeypatch.setattr(sm.subprocess, 'run', fake_run)
     monkeypatch.setattr(sm.threading, 'Thread', InlineThread)
     monkeypatch.setattr(sm.time, 'sleep', lambda _s: None)
+    settings = Settings(path=tmp_path / 'settings.json')
+    settings.set_share_logs(True)
+    told = []
     menu = SetupMenu(
-        catalog_manager=types.SimpleNamespace(clear_all_progress=lambda: None), settings=None,
+        catalog_manager=types.SimpleNamespace(clear_all_progress=lambda: None), settings=settings,
         on_toast=lambda _m: None, on_invalidate=lambda: None, on_library_cleared=lambda: None,
+        on_share_logs_changed=lambda: told.append(settings.share_logs),
     )
 
     menu._factory_reset()
 
+    # The next owner has not agreed to share logs: off at once, and after the restart.
+    assert told == [False] and not Settings(path=tmp_path / 'settings.json').share_logs
     assert not (home / 'key').exists()
     assert not (home / 'data').exists()
     assert (home / 'soloist').exists()   # the downloaded build stays for the next owner
