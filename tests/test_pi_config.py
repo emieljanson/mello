@@ -571,7 +571,7 @@ def test_update_log_belongs_to_the_user_not_root():
     service = (ROOT / 'pi/systemd/mello-update.service.template').read_text()
     pre = [l for l in service.splitlines() if l.startswith('ExecStartPre=')]
     # '+' = as root; first, so before anything that takes long
-    assert pre[0] == 'ExecStartPre=-+/bin/chown __USER__: __HOME__/mello-update.log'
+    assert pre[0] == 'ExecStartPre=-+/bin/chown -h __USER__: __HOME__/mello-update.log'
     setup = (ROOT / 'pi/setup.sh').read_text()
     assert setup.index('touch ~/mello-update.log') < setup.index('enable --now mello-update.timer')
 

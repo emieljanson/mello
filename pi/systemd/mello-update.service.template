@@ -9,7 +9,7 @@ User=__USER__
 Environment=HOME=__HOME__
 # systemd creates the log as root when it is not there yet. Mello itself then
 # may not write to it, and "Check for updates" in the menu fails.
-ExecStartPre=-+/bin/chown __USER__: __HOME__/mello-update.log
+ExecStartPre=-+/bin/chown -h __USER__: __HOME__/mello-update.log
 # An update restarts the app, which stops the music: wait until nobody listens.
 ExecStartPre=-/bin/bash __HOME__/mello/pi/wait-until-quiet.sh
 # Right after boot (a night that was missed) WiFi may still be connecting.
