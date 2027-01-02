@@ -32,6 +32,9 @@ MAX_BYTES_PER_DAY = 20 * 1024 * 1024
 
 _LINE = re.compile(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[(\w+)\] ([\w.]+): (.*)$')
 _SEVERITY = {'DEBUG': 5, 'INFO': 9, 'WARNING': 13, 'ERROR': 17, 'CRITICAL': 21}
+# Hardware addresses: a router's can be looked up to find out where a home is.
+# The last two parts are enough to tell devices apart.
+_ADDRESS = re.compile(r'(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}([:_-])){4}(?=[0-9A-Fa-f]{2}\1[0-9A-Fa-f]{2}(?![0-9A-Fa-f]))')
 # Mello logs no secrets; this is for error texts of other programs.
 _SECRET = re.compile(
     r'(?i)((?:password|passwd|psk|secret|token|api[_-]?key|authorization)["\']?\s*[:=]\s*)'
@@ -55,7 +58,7 @@ def parse(text: str) -> List[dict]:
         elif line.strip():
             records.append({'at': time.time(), 'level': 'INFO', 'logger': 'mello', 'message': line})
     for record in records:
-        record['message'] = _SECRET.sub(r'\1***', record['message'])
+        record['message'] = _ADDRESS.sub('**:', _SECRET.sub(r'\1***', record['message']))
     return records
 
 

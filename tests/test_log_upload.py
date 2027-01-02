@@ -165,6 +165,15 @@ def test_secrets_in_error_texts_are_blanked(text):
     assert 'hunter22' not in parse(line(text))[0]['message']
 
 
+@pytest.mark.parametrize('text, sent', [
+    ('started (ap 02:00:5e:10:20:30, freq 2447.0)', 'started (ap **:20:30, freq 2447.0)'),
+    ('Failed: /org/bluez/hci0/dev_02_00_5E_10_20_30', 'Failed: /org/bluez/hci0/dev_**:20_30'),
+    ('woke at 12:30:45', 'woke at 12:30:45'),
+])
+def test_hardware_addresses_are_shortened(text, sent):
+    assert parse(line(text))[0]['message'] == sent
+
+
 # -- the switch --------------------------------------------------------------
 
 def _menu(settings, changed=lambda: None):
