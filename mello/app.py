@@ -8,9 +8,8 @@ import threading
 from typing import Optional, List
 
 from . import crash_log
-from .problem_log import ProblemLog
 from .config import (
-    LOG_DIR,
+    LOG_DIR, LOG_FILE,
     SCREEN_WIDTH, SCREEN_HEIGHT,
     SPOTIFY_ENGINE, SOLOIST_WS, DIRECT_PLAY,
     SOLOIST_HOME, SOLOIST_DATA_DIR, ENGINE_SETUP_PORT,
@@ -25,6 +24,8 @@ from .api import NullPlayerAPI, SoloistAPI, CatalogManager
 from .api.play_orders import PlayOrders
 from .handlers import TouchHandler, EvdevTouchHandler, InputEvent
 from .managers import SleepManager, SmoothCarousel, PlayTimer, PerformanceMonitor, AnimationTimer, AutoPauseManager, SetupMenu, Settings, UsageTracker, BluetoothManager
+from .managers.analytics import pi_model
+from .managers.log_upload import LogUploader
 from .managers.engine_setup import EngineSetup, PROMPT_BENEFITS, PROMPT_SCAN_HINT
 from .managers.track_cover import TrackCoverManager
 from .managers.wifi_keeper import WifiKeeper
@@ -32,7 +33,7 @@ from .controllers import VolumeController, PlaybackController
 from .ui import Bitmaps, ImageCache, Renderer, RenderContext
 from .ui.slint_display import SlintDisplay
 from .ui import boot_logo
-from .app_parts.diagnostics import DiagnosticsMixin, HEALTH_REPORT_EVERY, PROBLEM_REPORT_FIRST  # noqa: F401 (re-exported)
+from .app_parts.diagnostics import DiagnosticsMixin, HEALTH_REPORT_EVERY  # noqa: F401 (re-exported)
 from .app_parts.spotify_sync import SpotifySyncMixin
 from .app_parts.touch_input import TouchInputMixin
 from .app_parts.focus_playback import FocusPlaybackMixin
@@ -59,7 +60,6 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
     _bt_seen: Optional[str] = None
     _bt_seen_since = 0.0
     _next_health_report = float('inf')   # set when analytics starts
-    _next_problem_report = float('inf')
     
     def __init__(self, fullscreen: bool = False):
         # Restore display before Slint takes over the screen. A previous run
@@ -77,8 +77,6 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
 
     def _init_components(self):
         """Initialize all application components."""
-        self.problem_log = ProblemLog()      # first: problems while starting count too
-        logging.getLogger().addHandler(self.problem_log)
         self.app_version_label = get_runtime_version_label()
         logger.info(f'App version: {self.app_version_label}')
 
@@ -149,8 +147,15 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         )
         crash_log.on_thread_error = self.tracker.on_thread_crashed
         self._next_health_report = time.monotonic() + HEALTH_REPORT_EVERY
-        self._next_problem_report = time.monotonic() + PROBLEM_REPORT_FIRST
-        crash_log.on_crash = self._send_crash_report
+        device_id = ANALYTICS_DISTINCT_ID or UsageTracker._get_device_id(ANALYTICS_USE_MACHINE_ID)
+        self.log_uploader = LogUploader(
+            LOG_FILE, POSTHOG_HOST, POSTHOG_API_KEY,
+            is_enabled=lambda: self.settings.share_logs,
+            resource=lambda: {
+                'service.name': 'mello', 'service.version': self.app_version_label,
+                'device_id': device_id, 'pi_model': pi_model(),
+            },
+        )
         
         self.auto_pause = AutoPauseManager(
             on_pause=lambda: (self.tracker.on_auto_pause(), run_async(self.api.pause)),
@@ -284,6 +289,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             on_library_cleared=self._on_library_cleared,
             bluetooth_manager=self.bluetooth,
             on_volume_preview=self._preview_volume,
+            on_share_logs_changed=self.log_uploader.check_now,
             engine_setup=None if self.mock_mode else EngineSetup(
                 engine=SPOTIFY_ENGINE,
                 soloist_home=SOLOIST_HOME,
@@ -493,6 +499,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             # Start Bluetooth monitoring
             self.bluetooth.start_monitoring()
             self.wifi_keeper.start()
+            self.log_uploader.start()
         else:
             logger.info('Running in MOCK MODE')
             self._startup_ready = True
@@ -522,10 +529,10 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         # Save progress before shutdown
         logger.info('Shutting down...')
         self._save_progress_on_shutdown()
-        self._send_problem_report()
         self.tracker.on_shutdown()
         self.bluetooth.stop()
         self.wifi_keeper.stop()
+        self.log_uploader.stop()
         
         # Restore display before exit so next boot doesn't start with black screen
         if self.sleep_manager.is_sleeping:
@@ -570,7 +577,6 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
                 if now - state['sleep_check'] < 0.2:
                     return True
                 state['sleep_check'] = now
-                self._report_problems_if_due()
                 if self.evdev_touch.wake_event.is_set():
                     self.evdev_touch.wake_event.clear()
                     keys = [e.key for e in self.evdev_touch.take_events() if e.kind == 'key']
@@ -659,7 +665,7 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
         # times at most, that it can switch to Spotify Soloist. Not when it
         # woke by itself because music started, and never over playing music.
         if 'touch' in reason and not self.now_playing.playing:
-            self.setup_menu.show_spotify_prompt() or self.setup_menu.show_report_question()
+            self.setup_menu.show_spotify_prompt()
 
     def _spotify_needs_pairing(self) -> bool:
         """Whether the new player is on but Mello was never chosen in Spotify.
@@ -888,8 +894,8 @@ class Mello(DiagnosticsMixin, SpotifySyncMixin, TouchInputMixin, FocusPlaybackMi
             spotify_needs_pairing=self._spotify_needs_pairing(),
             home_connect_spotify=home_connect_spotify,
             menu_spotify_switching=self.setup_menu.spotify_switching,
-            report_answer=self.setup_menu.report_answer,
-            error_reports=self.settings.error_reports if self.settings.share_usage_data else None,
+            share_answer=self.setup_menu.share_answer,
+            share_logs=self.settings.share_logs,
             auto_pause_minutes=self.settings.auto_pause_minutes,
             progress_expiry_hours=self.settings.progress_expiry_hours,
             app_version_label=(f'{self.app_version_label} · {self.setup_menu.update_problem}'

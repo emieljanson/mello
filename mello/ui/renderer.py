@@ -474,8 +474,8 @@ class Renderer:
         """The active settings screen on black."""
         self.menu_button_rects = {}
 
-        if ctx.menu_state == MenuState.REPORT_QUESTION:
-            return self._report_question(ctx)
+        if ctx.menu_state == MenuState.SHARE_LOGS:
+            return self._share_logs_screen(ctx)
         if ctx.menu_state == MenuState.MAIN:
             title, nav_icon, items = 'Settings', 'close', self._build_main_content(ctx)
         elif ctx.menu_state == MenuState.WIFI_LIST:
@@ -562,21 +562,22 @@ class Renderer:
         )
         return scene
 
-    def _report_question(self, ctx: RenderContext) -> Scene:
+    def _share_logs_screen(self, ctx: RenderContext) -> Scene:
         """Full-screen question with two answers that have to be held."""
         scene = Scene('gradient')
-        left, y = 310, 215
+        left, y = 310, 195
         scene.labels.append(self._label_user(
-            'Help make Mello better?', left, y, FONT_LARGE, COLORS['text_primary'])[0])
+            'Share logs with the maker of Mello?', left, y, FONT_LARGE, COLORS['text_primary'])[0])
         y += 70
-        for text in ('When something goes wrong, Mello can send a short',
-                     'error report to its maker: what broke, and when.',
-                     'Never your music, names or WiFi details.'):
+        for text in ('Mello then sends its log every few minutes: what is tapped,',
+                     'what plays, what goes wrong, and the names of WiFi',
+                     'networks and headphones. It is kept for 14 days and',
+                     'used to find and fix problems.'):
             scene.labels.append(self._label_user(text, left, y, FONT_MEDIUM, COLORS['text_secondary'])[0])
             y += 36
         y += 30
-        for key, text in (('report_yes', 'Hold for yes'), ('report_no', 'Hold for no')):
-            progress = ctx.menu_prompt_hold_progress if ctx.report_answer == key else 0.0
+        for key, text in (('share_yes', 'Hold for yes'), ('share_no', 'Hold for no')):
+            progress = ctx.menu_prompt_hold_progress if ctx.share_answer == key else 0.0
             left += self._hold_button(scene, key, text, left, y, progress) + 24
         return scene
 
@@ -645,9 +646,7 @@ class Renderer:
             ('button', 'auto_pause', f'Auto-pause: {ctx.auto_pause_minutes} min', COLORS['bg_elevated']),
             ('button', 'progress_expiry', f'Remember: {ctx.progress_expiry_hours} hrs', COLORS['bg_elevated']),
         ]
-        if ctx.error_reports is not None:
-            items.append(('button', 'error_reports',
-                          f'Error reports: {"on" if ctx.error_reports else "off"}', COLORS['bg_elevated']))
+        items.append(('button', 'share_logs', f'Share logs: {"on" if ctx.share_logs else "off"}', COLORS['bg_elevated']))
         items.append(('separator',))
         # The update button says what it is doing, or how it ended
         items.append(('button', 'check_update', ctx.update_label, COLORS['bg_elevated']))

@@ -16,7 +16,7 @@ class MenuState(Enum):
     BT_LIST = auto()
     VOLUME_LEVELS = auto()
     SPOTIFY = auto()
-    REPORT_QUESTION = auto()   # opened by itself: may Mello send error reports?
+    SHARE_LOGS = auto()   # what sharing logs means, yes or no
 
 
 @dataclass

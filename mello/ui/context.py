@@ -47,8 +47,8 @@ class RenderContext:
     menu_spotify_menu_items: List[tuple] = field(default_factory=list)   # Settings > Spotify
     spotify_needs_pairing: bool = False      # new player is on but Mello was never chosen in Spotify
     menu_spotify_switching: bool = False     # the speaker is changing engines right now
-    report_answer: Optional[str] = None      # answer being held on the error report question
-    error_reports: Optional[bool] = None     # Settings button; None = not shown
+    share_answer: Optional[str] = None       # answer being held on the Share logs screen
+    share_logs: bool = False
     auto_pause_minutes: int = 30
     progress_expiry_hours: int = 96
     app_version_label: str = ''

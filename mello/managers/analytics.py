@@ -21,8 +21,6 @@ Speaker health, so a release can be compared with the one before it:
   - wifi_restored          WiFi came back after a drop (offline_seconds, rejoin rounds)
   - bluetooth_connected    Headphone connected
   - bluetooth_disconnected Headphone went away (connected_minutes, while_playing, from_menu)
-  - problem                A warning or error in the log: only where in the code, how
-                           often, the error type and the steps before it (problem_log.py)
   - device_health          Every 6 hours: uptime, free memory, CPU temperature
   - slint_fallback         Slint could not load (error). Since Pygame was removed the
                            screen then shows a plain message (fallback=screen_message):
@@ -85,12 +83,10 @@ class _PosthogLater:
             logger.warning(f'Analytics: PostHog init failed: {e}')
         with self._lock:
             self._client = client
-            # (only puts them in PostHog's own queue; before _ready, so a
-            # shutdown() that waits for it has them all)
-            for args, kwargs in self._pending:
-                self._send(client, args, kwargs)
-            self._pending = []
+            pending, self._pending = self._pending, []
             self._ready.set()
+        for args, kwargs in pending:
+            self._send(client, args, kwargs)
 
     @staticmethod
     def _send(client, args, kwargs):
@@ -109,7 +105,7 @@ class _PosthogLater:
         self._send(self._client, args, kwargs)
 
     def shutdown(self):
-        self._ready.wait()     # UsageTracker limits how long it waits for this
+        self._ready.wait(FLUSH_TIMEOUT)
         if self._client is not None:
             self._client.shutdown()
 
@@ -246,16 +242,15 @@ class UsageTracker:
         if previous_run.get('slow_stop'):
             self._capture('slow_stop', {'previous_run': ended})
 
-    def flush(self, timeout: Optional[float] = None):
+    def flush(self):
         """Send what is queued now (when Mello will not run long enough to)."""
         if not self._enabled:
             return
-        self._shutdown_posthog(timeout)
+        self._shutdown_posthog()
 
-    def _shutdown_posthog(self, timeout: Optional[float] = None):
+    def _shutdown_posthog(self):
         """Send what is queued, but give up after FLUSH_TIMEOUT: events that
         cannot go out now are lost either way, a stop that hangs is not."""
-        timeout = FLUSH_TIMEOUT if timeout is None else timeout
         posthog = self._posthog
 
         def run():
@@ -266,7 +261,7 @@ class UsageTracker:
 
         sender = threading.Thread(target=run, daemon=True, name='analytics-flush')
         sender.start()
-        sender.join(timeout)
+        sender.join(FLUSH_TIMEOUT)
         if sender.is_alive():
             # PostHog also joins its upload thread at interpreter exit
             # (atexit), which would hang the stop just the same.
@@ -274,7 +269,7 @@ class UsageTracker:
                 atexit.unregister(posthog.join)
             except Exception:
                 pass
-            logger.info(f'Analytics: could not send within {timeout}s (offline?), dropped')
+            logger.info(f'Analytics: could not send within {FLUSH_TIMEOUT}s (offline?), dropped')
 
     def on_shutdown(self):
         """Call before app exits to close any open session and flush."""
@@ -379,13 +374,6 @@ class UsageTracker:
         if not self._enabled:
             return
         self._capture('slint_fallback', {'error': error, 'fallback': fallback})
-
-    def on_problems(self, problems: list):
-        """Warnings and errors since the last report, see problem_log.py."""
-        if not self._enabled:
-            return
-        for problem in problems:
-            self._capture('problem', problem)
 
     def on_health(self, health: dict):
         """Periodic snapshot (see ``device_health``), so crash counts can be
