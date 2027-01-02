@@ -29,6 +29,12 @@ requests = LazyModule('requests')
 
 logger = logging.getLogger(__name__)
 
+# A lower position in the same track replaces the saved one after this much
+# listening. Not sooner: while a track loads, before the jump to its saved
+# place, its first second or two can be reported.
+LOWER_POSITION_LISTENED_MS = 5000
+LOWER_POSITION_MAX_AGE_S = 60
+
 
 def apply_rounded_corners_pil(img: Image.Image, radius: int) -> Image.Image:
     """Apply rounded corners to a PIL image with transparency."""
@@ -68,6 +74,8 @@ class CatalogManager:
         self.progress_path = progress_path or catalog_path.parent / 'progress.json'
         self.mock_mode = mock_mode
         self._get_progress_expiry = get_progress_expiry or (lambda: PROGRESS_EXPIRY_HOURS)
+        # The last refused lower position: (context, track, position, when).
+        self._lower_position: Optional[tuple] = None
         
         # Thread locks for file operations
         self._catalog_lock = threading.Lock()
@@ -768,14 +776,14 @@ class CatalogManager:
 
     def save_progress(self, context_uri: str, track_uri: str,
                       position: int, track_name: str = None, artist: str = None,
-                      duration: int = None):
-        """Save playback progress to progress.json.
+                      duration: int = None) -> bool:
+        """Save playback progress to progress.json. False when it was not saved.
 
         `duration` (track length in ms) lets the cover show where the child
         was before Spotify has loaded anything.
         """
         if self.mock_mode or not context_uri or not track_uri:
-            return
+            return False
 
         try:
             with self._progress_lock:
@@ -786,14 +794,15 @@ class CatalogManager:
                 if isinstance(existing, dict) and existing.get('uri') == track_uri:
                     existing_position = max(0, int(existing.get('position', 0) or 0))
                     regressed = existing_position - position
-                    if regressed > 2000:
+                    if regressed > 2000 and not self._plays_on_from_lower(context_uri, track_uri, position):
                         # Reject stale regressions (especially accidental 0s) for same track.
                         logger.info(
                             'progress_write_rejected | reason=position_regression | '
                             f'context_uri={context_uri[:40]} | track_uri={track_uri[:40]} | '
                             f'old_pos={existing_position // 1000}s | new_pos={position // 1000}s'
                         )
-                        return
+                        return False
+                self._lower_position = None
 
                 entry = {
                     'uri': track_uri,
@@ -813,9 +822,29 @@ class CatalogManager:
                         break
 
                 logger.debug(f'Saved progress: {track_name} @ {position // 1000}s')
+                return True
 
         except Exception as e:
             logger.warning(f'Error saving progress: {e}', exc_info=True)
+            return False
+
+    def _plays_on_from_lower(self, context_uri: str, track_uri: str, position: int) -> bool:
+        """True when the track really plays at this lower position.
+
+        One lower position may be stale news. A later one that moved on with
+        the clock is somebody listening: the song started again by itself, or
+        "previous" went back to its start. Without this the old place stays
+        saved and play after pause goes there (seen: 4:11 of 4:17 still saved
+        for a song paused at 0:20 of its second round).
+        """
+        now = time.monotonic()
+        before = self._lower_position
+        if before and before[:2] == (context_uri, track_uri):
+            moved, passed = position - before[2], (now - before[3]) * 1000
+            if 0 <= moved <= passed + 2000 and passed <= LOWER_POSITION_MAX_AGE_S * 1000:
+                return moved >= LOWER_POSITION_LISTENED_MS
+        self._lower_position = (context_uri, track_uri, position, now)
+        return False
 
     def get_progress(self, context_uri: str) -> Optional[dict]:
         """Get saved progress if not expired."""
