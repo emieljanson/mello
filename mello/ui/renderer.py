@@ -571,7 +571,7 @@ class Renderer:
         y += 70
         for text in ('Mello then sends its log every few minutes: what is tapped,',
                      'what plays, what goes wrong, and the names of WiFi',
-                     'networks and headphones. It is kept for 14 days and',
+                     'networks and Bluetooth devices. It is kept for 14 days and',
                      'used to find and fix problems.'):
             scene.labels.append(self._label_user(text, left, y, FONT_MEDIUM, COLORS['text_secondary'])[0])
             y += 36

@@ -1303,6 +1303,10 @@ class SetupMenu:
 
     def _factory_reset(self):
         """Full factory reset: catalog, settings, Spotify, Bluetooth, WiFi."""
+        # The next owner has not agreed to share logs: stop now, not at the restart.
+        if self.settings.share_logs:
+            self.settings.set_share_logs(False)
+            self._on_share_logs_changed()
         logger.info('Setup menu: Factory reset')
 
         # 1. Clear catalog and progress

@@ -151,6 +151,61 @@ def test_a_runaway_log_stops_at_the_daily_limit(speaker, monkeypatch):
     assert 0 < len(speaker.sent) < 10
 
 
+def test_the_daily_limit_survives_a_restart_and_ends_the_next_day(speaker, monkeypatch):
+    monkeypatch.setattr(log_upload, 'MAX_BYTES_PER_DAY', 100)
+    speaker.uploader.send_new()
+    speaker.write(line('é' * 20))
+    speaker.uploader.send_new()
+    speaker.write(line('too much'))
+    speaker.restart().send_new()
+    assert speaker.sent == ['é' * 20]
+    monkeypatch.setattr(log_upload.time, 'strftime', lambda _f: '2027-01-03')
+    speaker.write(line('next day'))
+    speaker.restart().send_new()
+    assert speaker.sent[1:] == ['next day']
+
+
+def test_trying_while_offline_does_not_use_up_the_day(speaker, monkeypatch):
+    monkeypatch.setattr(log_upload, 'MAX_BYTES_PER_DAY', 100)
+    speaker.uploader.send_new()
+    speaker.write(line('kept'))
+    speaker.offline = True
+    for _ in range(5):
+        with pytest.raises(OSError):
+            speaker.uploader.send_new()
+    speaker.offline = False
+    speaker.uploader.send_new()
+    assert speaker.sent == ['kept']
+
+
+def test_the_start_is_marked_at_the_tap(speaker):
+    speaker.uploader.check_now()
+    speaker.write(line('right after the tap'))
+    speaker.uploader.send_new()
+    assert speaker.sent == ['right after the tap']
+
+
+def test_off_and_on_during_an_upload_keeps_the_time_between_private(speaker):
+    speaker.uploader.check_now()
+    speaker.write(line('first'))
+    post = speaker.post
+
+    def post_while_toggling(*args, **kwargs):
+        speaker.on = False
+        speaker.uploader.check_now()
+        speaker.write(line('while off'))
+        speaker.on = True
+        speaker.uploader.check_now()
+        return post(*args, **kwargs)
+
+    log_upload.requests.post = post_while_toggling
+    speaker.uploader.send_new()
+    log_upload.requests.post = post
+    speaker.write(line('on again'))
+    speaker.uploader.send_new()
+    assert speaker.sent == ['first', 'on again']
+
+
 def test_a_traceback_stays_with_its_line_and_order_is_kept():
     records = parse(line('broke', 'ERROR') + 'Traceback:\n  File "x"\n' + line('next'))
     assert [r['message'] for r in records] == ['broke\nTraceback:\n  File "x"', 'next']
@@ -160,7 +215,8 @@ def test_a_traceback_stays_with_its_line_and_order_is_kept():
 
 
 @pytest.mark.parametrize('text', ['psk=hunter22', '"password": "hunter22"',
-                                  'Authorization: Bearer hunter22', 'api_key = hunter22'])
+                                  'Authorization: Bearer hunter22', 'api_key = hunter22',
+                                  'psk="my hunter22"', "password: 'my, hunter22'"])
 def test_secrets_in_error_texts_are_blanked(text):
     assert 'hunter22' not in parse(line(text))[0]['message']
 

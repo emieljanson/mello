@@ -38,7 +38,7 @@ _ADDRESS = re.compile(r'(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}([:_-])){4}(?=[0-9A-Fa-
 # Mello logs no secrets; this is for error texts of other programs.
 _SECRET = re.compile(
     r'(?i)((?:password|passwd|psk|secret|token|api[_-]?key|authorization)["\']?\s*[:=]\s*)'
-    r'(?:bearer\s+)?["\']?[^\s"\',]+')
+    r'(?:bearer\s+)?(?:"[^"]*"|\'[^\']*\'|["\']?[^\s"\',]+)')
 
 
 def parse(text: str) -> List[dict]:
@@ -91,6 +91,10 @@ class LogUploader:
         self._resource = resource
         self._wake = threading.Event()
         self._stopped = False
+        # Switching off or on ends a run: what was still being sent then must not
+        # move the starting point of the next one.
+        self._lock = threading.Lock()
+        self._run_id = 0
         self._day = ''
         self._sent_today = 0
         self._failing = False            # said once, not every 5 minutes all night
@@ -105,6 +109,15 @@ class LogUploader:
 
     def check_now(self):
         """The setting changed: mark where sending starts, or stop sending."""
+        with self._lock:
+            self._run_id += 1
+            try:
+                if self._is_enabled():
+                    self._write(self._end())
+                else:
+                    self._state_file.unlink(missing_ok=True)
+            except OSError as e:
+                logger.warning(f'Log upload: could not mark the start: {type(e).__name__}')
         self._wake.set()
 
     def _run(self):
@@ -121,21 +134,28 @@ class LogUploader:
 
     def send_new(self):
         """Send everything written since the last time."""
-        if not self._is_enabled():
-            self._state_file.unlink(missing_ok=True)
-            return
-        position = self._load()
-        if position is None:
-            self._save(self._end())      # just switched on: from here
-            return
+        with self._lock:
+            run = self._run_id
+            if not self._is_enabled():
+                self._state_file.unlink(missing_ok=True)
+                return
+            position = self._load()
+            if position is None:
+                self._write(self._end())     # no starting point: from here
+                return
         while not self._stopped and self._is_enabled():
             text, after = self._read(position)
             if after == position:
                 return
-            if text and not self._over_limit(len(text)):
+            size = len(text.encode('utf-8'))
+            if text and not self._over_limit(size):
                 if not self._send(text):
                     return               # the same part again next time
-            self._save(after)
+                self._sent_today += size
+            with self._lock:
+                if run != self._run_id:
+                    return
+                self._write(after)
             position = after
 
     # -- where we are: (inode, offset), because rotating renames the file ----
@@ -143,13 +163,18 @@ class LogUploader:
     def _load(self) -> Optional[Tuple[int, int]]:
         try:
             data = json.loads(self._state_file.read_text())
+            # Kept over a restart, or a Mello that keeps crashing has no limit.
+            self._day = str(data.get('day', self._day))
+            self._sent_today = int(data.get('sent_today', self._sent_today))
             return int(data['inode']), int(data['offset'])
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
-    def _save(self, position: Tuple[int, int]):
+    def _write(self, position: Tuple[int, int]):
         tmp = self._state_file.with_suffix('.tmp')
-        tmp.write_text(json.dumps({'inode': position[0], 'offset': position[1]}))
+        tmp.write_text(json.dumps({
+            'inode': position[0], 'offset': position[1],
+            'day': self._day, 'sent_today': self._sent_today}))
         os.replace(tmp, self._state_file)
 
     def _end(self) -> Tuple[int, int]:
@@ -189,11 +214,13 @@ class LogUploader:
         today = time.strftime('%Y-%m-%d')
         if today != self._day:
             self._day, self._sent_today = today, 0
-        over = self._sent_today + size > MAX_BYTES_PER_DAY
-        if over and self._sent_today <= MAX_BYTES_PER_DAY:
+        if self._sent_today > MAX_BYTES_PER_DAY:
+            return True
+        if self._sent_today + size > MAX_BYTES_PER_DAY:
             logger.warning('Log upload: too much log today, the rest is not sent')
-        self._sent_today += size
-        return over
+            self._sent_today = MAX_BYTES_PER_DAY + 1     # full until tomorrow
+            return True
+        return False
 
     def _send(self, text: str) -> bool:
         """True when this part is done with (also when it was refused for good)."""
