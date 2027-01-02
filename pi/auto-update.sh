@@ -377,10 +377,11 @@ catch_up() {
     write_status failed "migration failed, will try again next run"
   fi
   if [ -d ~/mello ]; then CODE_DIR=~/mello; cd "$CODE_DIR"; fi
+  # An update that stopped halfway may not have installed its units either.
+  sync_systemd_units || log "WARNING: installing systemd units failed"
   if [ "$(git rev-parse HEAD)" != "$head" ]; then
     # A hold moved the code to another version: start that one.
     log "Catch-up: now on $(git rev-parse HEAD), restarting"
-    sync_systemd_units || log "WARNING: installing systemd units failed"
     restart_services || log "WARNING: restarting services failed"
   elif [ "$screen_error" = true ]; then
     # (The app removes SCREEN_ERROR_FILE once it draws, or writes it again:

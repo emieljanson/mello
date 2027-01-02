@@ -104,7 +104,7 @@ class DiagnosticsMixin:
         """Once per frame: while somebody listens or touches the screen, an
         update waits (see in_use.py)."""
         np = self.now_playing
-        if (np.playing or np.buffering
+        if (np.playing or np.buffering or self.playback.has_pending_play
                 or time.monotonic() - self._last_touch_at < in_use.TOUCH_COUNTS):
             in_use.mark()
 

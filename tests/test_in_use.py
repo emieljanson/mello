@@ -5,6 +5,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -24,8 +25,9 @@ def runtime(tmp_path, monkeypatch):
 
 # -- the app says so -------------------------------------------------------
 
-def _app(now_playing, touched_ago):
-    return SimpleNamespace(now_playing=now_playing, _last_touch_at=time.monotonic() - touched_ago)
+def _app(now_playing, touched_ago, pending=False):
+    return SimpleNamespace(now_playing=now_playing, playback=SimpleNamespace(has_pending_play=pending),
+                           _last_touch_at=time.monotonic() - touched_ago)
 
 
 @pytest.mark.parametrize('now_playing, touched_ago, expected', [
@@ -38,6 +40,17 @@ def _app(now_playing, touched_ago):
 def test_in_use_while_playing_loading_or_just_touched(runtime, now_playing, touched_ago, expected):
     Mello._note_in_use(_app(now_playing, touched_ago))
     assert (runtime / in_use.FILE_NAME).exists() is expected
+
+
+def test_in_use_while_an_album_is_being_started(runtime):
+    Mello._note_in_use(_app(NowPlaying(), 9999, pending=True))
+    assert (runtime / in_use.FILE_NAME).exists()
+
+
+def test_the_touch_that_wakes_the_screen_counts(runtime):
+    app = MagicMock()
+    Mello._wake_from_sleep(app, 'evdev_touch')
+    assert (runtime / in_use.FILE_NAME).exists()
 
 
 def test_the_file_changes_now_and_then_not_every_frame(runtime):
@@ -84,7 +97,9 @@ def _keep_playing(path, seconds):
 def test_quiet_speaker_updates_soon(tmp_path):
     (tmp_path / in_use.FILE_NAME).write_text('old\n')   # played before, not any more
     started = time.monotonic()
-    out, _ = _start(tmp_path).communicate(timeout=20)
+    waiting = _start(tmp_path)
+    out, _ = waiting.communicate(timeout=20)
+    assert waiting.returncode == 0
     assert time.monotonic() - started < 6
     assert out == ''
     assert not (tmp_path / '.mello-update-cut-short').exists()

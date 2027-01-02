@@ -36,7 +36,7 @@ esac
 # sudo (unit files, boot splash) is skipped so the test never touches the host.
 SUDO = '''#!/bin/bash
 if [ "$1" = systemctl ]; then exec "$@"; fi
-if [ "$1" = tee ]; then cat > /dev/null; fi
+if [ "$1" = tee ]; then cat > /dev/null; echo "$2" >> "$HOME/units"; fi
 exit 0
 '''
 
@@ -331,8 +331,11 @@ def _runs(speaker):
 def test_failed_migration_runs_again_without_a_new_version(speaker):
     speaker.set_channel('beta')
     (speaker.home / 'migrate-fail').write_text('')
+    (speaker.work / 'pi' / 'systemd').mkdir()
+    (speaker.work / 'pi' / 'systemd' / 'mello-update.service.template').write_text('User=__USER__')
     newest = _add_migrate(speaker)
     code, out = speaker.update()
+    (speaker.home / 'units').unlink()            # as if it stopped before installing them
     assert code == 0, out                        # the update itself goes on
     assert speaker.version == newest and _runs(speaker) == 1
     assert not (speaker.home / '.mello-migrated').exists()
@@ -341,6 +344,8 @@ def test_failed_migration_runs_again_without_a_new_version(speaker):
     code, out = speaker.update()                 # next night: nothing new
     assert code == 0, out
     assert 'Catch-up' in out and _runs(speaker) == 2
+    # the update that stopped halfway had not installed its units either
+    assert '/etc/systemd/system/mello-update.service' in (speaker.home / 'units').read_text()
     assert (speaker.home / '.mello-migrated').read_text().strip() == newest
 
     speaker.update()                             # done: not again
