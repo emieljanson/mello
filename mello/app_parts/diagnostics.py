@@ -136,6 +136,12 @@ class DiagnosticsMixin:
                 self._next_state_event = now + HEALTH_REPORT_EVERY
             run_async(lambda: self._report_speaker_state(send))
 
+    def _tracks_known(self, context_uri: str) -> Optional[int]:
+        """How many tracks Mello saved of an album or playlist (None: not known)."""
+        orders = getattr(self.api, 'play_orders', None)
+        entry = orders.entry(context_uri) if orders else None
+        return len(entry[0]) if entry else None
+
     def _report_speaker_state(self, send: bool):
         state = speaker_state()
         rest = {
